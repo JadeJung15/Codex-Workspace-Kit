@@ -23,3 +23,5 @@ Use level 0 for planning, 1 for an empty project, 2 for production and 3 for sof
 Verify a trusted ZIP with `python ws.py verify "path/to/snapshot.zip"`. Restore with `python ws.py restore "path/to/snapshot.zip" "../Recovered"`. Both installation and restore require a new folder. Backups are unencrypted, selective and limited to 20,000 entries and 2 GiB. Common secrets, build caches, temporary files, logs, ZIPs and Git history are excluded by name. Ordinary files can still contain secrets. Checksums do not authenticate the source. Review backups privately.
 
 Run `python -I -B tests/test_kit.py -v` in the distribution directory to run the local checks. Installation creates no scheduled tasks and sends no data. To upgrade, test a fresh installation separately and review local customizations before migrating. See the [MIT license](../LICENSE).
+
+The first GitHub ZIP passed all eight tests on Windows with Python 3.12. A separate installation under a Unicode path also passed a project handoff and backup round trip. The checks do not cover macOS, Linux or live sidebar actions inside the Codex app.
