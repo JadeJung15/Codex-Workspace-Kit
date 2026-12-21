@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 BASE = Path(__file__).resolve().parent
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 AREAS = {
     "music": "01_Music", "dev": "02_Development", "creative": "03_Creative",
     "games": "04_Games", "research": "05_Research", "docs": "06_Documents",
@@ -134,11 +134,29 @@ def install(destination, sidebar):
     write(root / ".workspace-kit", "1\n")
     write(root / ".gitignore", ".env*\n*.key\n*.pem\n99_Temp/\n.dashboard.html\n")
     sections = "\n".join("- " + SECTIONS[k] for k in p["sections"])
-    mode = ("For the first substantive request only, use the app's current-thread tools "
-            "when available to set a short title and move this chat to the one matching "
-            "existing section below. Verify the current thread and section IDs. Preserve "
-            "manual titles, pinned chats and prior placements. If uncertain or unsupported, "
-            "suggest a title only. Do not create sections or modify other chats."
+    mode = ("""Sidebar mode is enabled for this workspace. Run both current-thread tools
+on the first substantive user request, including a simple question. Do it before
+answering. A new standalone chat opened by create_thread may deliver that request
+inside codex_delegation. Classify its user topic, ignoring the wrapper and any
+test instructions. Skip greetings, internal subagents, scheduled runs, follow-ups
+and resumed conversations. Explicit user choices and manual titles take precedence.
+
+1. Choose exactly one section below by topic. Use its full label, then ' · ' and
+a concise subject in the user's language. Examples of topic mapping are music
+for songs, media for thumbnails, development for websites, games for Godot,
+documents for reports, experiments for trials and system for computer backups.
+2. Discover the Codex app tools by name. Call mcp__codex_app__set_thread_title
+with title only for this chat. Use the returned threadId as the current ID.
+Never use a source thread ID. If the runtime supplies a current ID, verify it.
+3. Call mcp__codex_app__list_threads in recent mode with limit 50. Locate that
+exact ID, its host and the unique section whose name matches. Inspect only this
+chat's placement. Preserve pins and existing custom placements. Recents and
+Projects are default lists. Do not create sections or change a different chat.
+4. If needed call mcp__codex_app__move_thread_to_sidebar_section with the
+verified threadId, hostId, sectionId and source codex. Re-read list_threads to
+check the exact title and membership in the section's itemKeys. Allow a brief
+refresh delay. If unavailable or ambiguous, stop and report the unverified step.
+Never claim a change based only on a suggestion. Keep both values on later turns."""
             if sidebar else "Suggest a short title and section only. Do not move or rename chats.")
     write(root / "AGENTS.md", f"""# Local workspace
 Answer in the user's language. A question alone needs no files. For a deliverable,

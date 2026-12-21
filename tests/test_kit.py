@@ -33,6 +33,14 @@ class Kit(unittest.TestCase):
         alt = self.tmp / "Opt in"
         self.call("init", alt, "--sidebar")
         self.assertIn("current-thread tools", (alt / "AGENTS.md").read_text("utf-8"))
+        rules = (alt / "AGENTS.md").read_text("utf-8")
+        for tool in ("set_thread_title", "list_threads", "move_thread_to_sidebar_section"):
+            self.assertIn("mcp__codex_app__" + tool, rules)
+            self.assertNotIn("mcp__codex_app__" + tool, (self.ws / "AGENTS.md").read_text("utf-8"))
+        self.assertIn("Follow-ups keep the same title", rules)
+        self.assertIn("manual titles take precedence", rules)
+        self.assertIn("existing custom placements", rules)
+        self.assertEqual(len([line for line in rules.splitlines() if line.startswith("- ")]), 7)
         self.assertEqual(len(list((alt / ".agents/skills").glob("*/SKILL.md"))), 4)
         roles = list((alt / ".codex/agents").glob("*.toml"))
         self.assertEqual(len(roles), 5)

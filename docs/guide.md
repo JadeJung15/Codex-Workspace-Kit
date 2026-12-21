@@ -47,11 +47,17 @@
 
 새 대화의 첫 요청에서 제목과 위치를 정한 뒤 후속 요청에서는 유지하도록 지시합니다. 대상이 불확실하거나 도구가 없을 때는 제안만 합니다. 명령줄 도구가 사이드바를 직접 제어하지는 않습니다.
 
+확인하려면 설치한 폴더에서 새 대화를 열고 “Godot 게임의 점프 연출을 하나 추천해 주세요”라고 요청하세요. 제목은 게임 분류와 짧은 주제를 포함하고, 위치는 게임 섹션이어야 합니다. 같은 채팅에서 다른 주제를 질문한 뒤 두 값이 유지되는지 확인합니다. 앱의 제목·섹션 도구와 기존 섹션 이름이 필요합니다. 제목을 직접 지정하거나 고정한 대화는 덮어쓰지 않습니다.
+
+이전 버전의 사용자라면 새 폴더에 `--sidebar`로 설치한 다음 두 AGENTS.md에서 Sidebar 부분만 비교하세요. 사용자 지침과 별도 설정을 보존하고 새 대화에서 확인하세요.
+
 ## 8. 스킬과 역할 선택하기
 
 `.agents/skills`에 wk-route, wk-handoff, wk-review, wk-release가 있습니다. 예를 들어 “$wk-handoff로 Summer Notes의 남은 작업을 확인해 주세요”라고 요청합니다. `.codex/agents`의 wk_router, wk_producer, wk_engineer, wk_evidence, wk_reviewer는 선택용 역할입니다. 사용 중인 버전과 프로젝트 신뢰 설정에 따라 인식 여부를 확인하세요.
 
-[Codex 지침](https://developers.openai.com/codex/guides/agents-md/) · [스킬](https://developers.openai.com/codex/skills/) · [역할](https://developers.openai.com/codex/subagents/)
+인식 여부는 “파일을 열지 말고 현재 채팅에서 제공된 wk- 스킬과 wk_ 역할의 이름만 보여 주세요”로 확인하세요. 파일이 있다고 해서 역할이 활성화되는 것은 아닙니다. 프로젝트 신뢰 상태에 따라 Codex가 로컬 지침과 역할을 제외할 수 있습니다. 먼저 실행 파일과 지침을 검토하세요. 설치 프로그램은 프로젝트 신뢰 설정을 변경하지 않습니다.
+
+[Codex 지침](https://developers.openai.com/codex/guides/agents-md/) · [스킬](https://developers.openai.com/codex/skills/) · [역할](https://developers.openai.com/codex/subagents/) · [프로젝트 설정](https://developers.openai.com/codex/config-basic/)
 
 ## 9. 다음 채팅에 인계하기
 
