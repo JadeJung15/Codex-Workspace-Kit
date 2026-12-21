@@ -13,9 +13,10 @@ import unicodedata
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import quote, urlencode
 
 BASE = Path(__file__).resolve().parent
-VERSION = "1.0.1"
+VERSION = "1.0.2"
 AREAS = {
     "music": "01_Music", "dev": "02_Development", "creative": "03_Creative",
     "games": "04_Games", "research": "05_Research", "docs": "06_Documents",
@@ -405,6 +406,24 @@ Nothing is moved or removed.</p></main></html>"""
     print(target)
 
 
+def open_workspace(dry_run):
+    """Use the installed root, even when invoked from a different directory."""
+    checked(BASE / "AGENTS.md")
+    url = "codex://threads/new?" + urlencode({"path": str(BASE)}, quote_via=quote)
+    if dry_run:
+        print(url)
+        return
+    if sys.platform == "win32":
+        os.startfile(url)
+    elif sys.platform == "darwin":
+        import subprocess
+        if subprocess.run(["open", url]).returncode:
+            raise ValueError("Could not open Codex. Select the installed folder in the app.")
+    else:
+        raise ValueError("Open the installed directory with your editor's folder picker")
+    print("Requested the installed folder in Codex. Confirm the project path in the app.")
+
+
 def main():
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
@@ -425,6 +444,8 @@ def main():
         cmd.add_argument("--area", choices=AREAS)
         cmd.add_argument("--level", type=int, choices=range(4))
     sub.add_parser("list", help="Find projects")
+    launch = sub.add_parser("open", help="Request this folder in Codex Desktop (Windows or macOS)")
+    launch.add_argument("--dry-run", action="store_true", help="Show the local link without opening it")
     sub.add_parser("handoff", help="Read project notes").add_argument("name")
     sub.add_parser("backup", help="Create and verify a local snapshot").add_argument("folder")
     sub.add_parser("dashboard", help="Build a local HTML overview").add_argument("--backups")
@@ -443,7 +464,9 @@ def main():
         return
     require(text(BASE / ".workspace-kit") == "1\n", "Run init first")
     policy()
-    if args.action in ("plan", "new"):
+    if args.action == "open":
+        open_workspace(args.dry_run)
+    elif args.action in ("plan", "new"):
         project(args)
     elif args.action == "list":
         for area, item in projects():

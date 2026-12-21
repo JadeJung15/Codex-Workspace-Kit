@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from urllib.parse import parse_qs, urlsplit
 import unittest
 import zipfile
 
@@ -48,6 +49,20 @@ class Kit(unittest.TestCase):
             import tomllib
             for file in roles:
                 self.assertIn("developer_instructions", tomllib.loads(file.read_text("utf-8")))
+
+    def test_local_app_link(self):
+        root = self.tmp / "Kit 작업 #1 & 2 + 3%"
+        self.call("init", root, "--sidebar")
+        self.ws = root
+        before = sorted(root.rglob("*"))
+        url = self.call("open", "--dry-run").strip()
+        parts = urlsplit(url)
+        self.assertEqual((parts.scheme, parts.netloc, parts.path, parts.fragment),
+                         ("codex", "threads", "/new", ""))
+        self.assertEqual(parse_qs(parts.query), {"path": [str(root.resolve())]})
+        self.assertTrue(url.isascii())
+        self.assertNotIn(" ", url)
+        self.assertEqual(before, sorted(root.rglob("*")))
 
     def test_routes(self):
         before = list(self.ws.rglob("*"))
