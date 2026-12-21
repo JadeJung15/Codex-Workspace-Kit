@@ -42,13 +42,28 @@ class Kit(unittest.TestCase):
         self.assertIn("manual titles take precedence", rules)
         self.assertIn("existing custom placements", rules)
         self.assertEqual(len([line for line in rules.splitlines() if line.startswith("- ")]), 7)
-        self.assertEqual(len(list((alt / ".agents/skills").glob("*/SKILL.md"))), 4)
+        for root in (self.ws, alt):
+            skills = {p.parent.name for p in (root / ".agents/skills").glob("*/SKILL.md")}
+            self.assertEqual(skills, {"wk-route", "wk-handoff", "wk-review", "wk-release", "wk-fix"})
         roles = list((alt / ".codex/agents").glob("*.toml"))
         self.assertEqual(len(roles), 5)
         if sys.version_info >= (3,11):
             import tomllib
             for file in roles:
                 self.assertIn("developer_instructions", tomllib.loads(file.read_text("utf-8")))
+
+    def test_fix_skill_survives_backup_and_restore(self):
+        skill = Path(".agents/skills/wk-fix")
+        files = (skill/"SKILL.md", skill/"agents/openai.yaml")
+        original = {f: (self.ws/f).read_bytes() for f in files}
+        self.assertTrue(all(original.values()))
+        self.call("dashboard")
+        self.assertIn("Skills<b>5</b>", (self.ws/".dashboard.html").read_text("utf-8"))
+        self.call("backup", self.tmp/"copies")
+        archive, = (self.tmp/"copies").glob("*.zip")
+        self.call("restore", archive, self.tmp/"restored")
+        for f in files:
+            self.assertEqual((self.tmp/"restored"/f).read_bytes(), original[f])
 
     def test_local_app_link(self):
         root = self.tmp / "Kit 작업 #1 & 2 + 3%"

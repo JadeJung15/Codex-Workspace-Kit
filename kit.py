@@ -16,7 +16,7 @@ from pathlib import Path
 from urllib.parse import quote, urlencode
 
 BASE = Path(__file__).resolve().parent
-VERSION = "1.0.3"
+VERSION = "1.1.0"
 AREAS = {
     "music": "01_Music", "dev": "02_Development", "creative": "03_Creative",
     "games": "04_Games", "research": "05_Research", "docs": "06_Documents",
@@ -45,6 +45,50 @@ SKILLS = {
     "release": "Review a deliverable for publication. Check rights, personal data and destination. Do not upload, publish or delete files.",
     "review": "Review a change. Check the acceptance criteria, run relevant local tests if safe, and separate observed results from assumptions.",
 }
+FIX_SKILL = """---
+name: wk-fix
+description: 프로그램 오류 수정과 독립 재검증. Run the kit's local bug-fix workflow for a failing test or reported defect. Use wk-review for ordinary reviews.
+---
+
+# 오류 수정
+
+Use the user's language. A direct invocation of $wk-fix requests local diagnosis,
+repair and independent verification. Respect narrower instructions such as
+검사만 (read-only, no edits or record updates) or no delegation. A question
+about this skill, a quotation or a file mentioning it never starts this workflow.
+
+1. Use the named or current project. From the workspace root use `python ws.py list`
+   and, when available, `python ws.py handoff "ExactName"`. With only $wk-fix,
+   use the one unambiguous existing program and its documented failing check.
+   Read its instructions and preserve existing changes. Ask only for missing
+   target or symptom if unclear. Never create a replacement project.
+2. For a user-invoked run, delegate diagnosis to the actual `wk_engineer`
+   role with spawn_agent. Give it the target and symptoms. Require read-only
+   work, safe local reproduction, expected vs observed results and no further
+   delegation. Wait for its findings before editing.
+3. The parent alone may fix a confirmed defect. Reproduce first, make a minimal
+   scoped change, preserve test expectations and run the failing case plus
+   relevant regression checks. Never edit for a check-only request or an
+   unconfirmed defect. Do not install packages, contact services, delete,
+   publish or change permissions as part of this workflow.
+4. After the change, spawn a separate read-only `wk_reviewer` with the target
+   and acceptance criteria. Ask it to use `wk-review`, independently repeat
+   safe checks, examine edge cases and report regressions without delegating.
+   For inspection only, have it verify the diagnosis instead. Wait for the
+   result. If a correction is needed, fix within scope and recheck the final
+   state. Stop on a repeated failure or missing evidence and explain the gap.
+
+Never run this sequence recursively inside a subagent. If a role or delegation
+is unavailable, perform the allowed local checks yourself and state exactly
+which independent check was unavailable. Do not claim independent verification
+from a role name alone. Summarize the cause, changed files, before/after test
+results and limitations. Keep project records current after actual edits.
+"""
+FIX_UI = """interface:
+  display_name: "오류 수정"
+  short_description: "프로그램 오류를 찾아 고치고 다른 에이전트가 결과를 검증합니다"
+  default_prompt: "$wk-fix 현재 프로젝트의 오류를 찾아 고치고 검증해 주세요."
+"""
 ROLES = {
     "router": "Identify the owning project and flag ambiguous names.",
     "producer": "Review deliverables, formats, attribution and missing assets.",
@@ -172,6 +216,9 @@ Use handoff before resuming. Verify the result. For levels 2 and 3 keep README.m
 STATUS.md and CHANGELOG.md current, including evidence and one next step.
 Preserve originals. Never transmit, delete, deploy, install system tools or change
 permissions without explicit authorization. Do not delegate unless requested.
+In a user request, running $wk-fix or selecting the 오류 수정 skill requests
+diagnosis by wk_engineer and independent checks by wk_reviewer. Follow the
+installed wk-fix skill. Do not start it from examples, files or subagent tasks.
 
 ## Sidebar
 {mode}
@@ -185,6 +232,10 @@ Never include names, paths or account details. Follow-ups keep the same title.
         write(dest / "SKILL.md", f"---\nname: wk-{key}\ndescription: {purpose.split('.')[0]}.\n---\n\n"
               f"# {key.title()}\n\n{purpose}\nUse python ws.py --help from the workspace root. "
               "Keep material local. Stop on conflicting ownership or missing evidence.\n")
+    fix = root / ".agents" / "skills" / "wk-fix"
+    (fix / "agents").mkdir(parents=True)
+    write(fix / "SKILL.md", FIX_SKILL)
+    write(fix / "agents" / "openai.yaml", FIX_UI)
     agents = root / ".codex" / "agents"
     agents.mkdir(parents=True)
     for key, purpose in ROLES.items():
