@@ -41,12 +41,15 @@ Codex가 없어도 모든 터미널 명령을 사용할 수 있습니다. 앱을
 
 ## 일상에서 쓰는 명령
 
+1.2.0부터 Codex는 기본적으로 필요한 부분부터 읽고, 같은 작업에서 이미 확인한 자료를 중복 조회하지 않도록 안내받습니다. 자료가 달라지거나 재검사를 요청하면 다시 확인합니다. `$wk-fix`의 독립 검토는 유지됩니다. 실제 사용량은 대화와 도구 호출에 따라 달라집니다.
+
 | 하고 싶은 일 | 작업 공간에서 실행할 명령 |
 |---|---|
 | 분류와 제목만 미리 보기 | `python ws.py plan "신곡 가사 작업"` |
 | 제작용 프로젝트 만들기 | `python ws.py new Melody --area music --level 2` |
 | 기존 프로젝트 찾기 | `python ws.py list` |
-| 세 문서로 작업 재개하기 | `python ws.py handoff Portfolio` |
+| 인계 요약으로 작업 재개하기 | `python ws.py handoff Portfolio --brief` |
+| 변경 이력 전체 확인하기 | `python ws.py handoff Portfolio` |
 | 새 백업 만들고 검증하기 | `python ws.py backup "../MyBackups"` |
 | 최신 백업을 포함한 현황 보기 | `python ws.py dashboard --backups "../MyBackups"` |
 | 백업 검증 또는 복구 방법 보기 | `python ws.py verify --help` 또는 `python ws.py restore --help` |

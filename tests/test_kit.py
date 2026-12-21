@@ -125,6 +125,23 @@ class Kit(unittest.TestCase):
             self.assertIn(n, self.call("list"))
             self.assertIn("Next: Verify the sample",self.call("handoff",n))
 
+    def test_brief_handoff_preserves_originals(self):
+        self.call("new", "Log", "--area", "docs", "--level", 2)
+        p = self.ws / "06_Documents/Log"
+        log = "first decision\n" + ("old note\n" * 900) + "new decision"
+        (p/"CHANGELOG.md").write_text(log, "utf-8")
+        (p/"STATUS.md").write_text("Next: verify totals", "utf-8")
+        full = self.call("handoff", "Log")
+        brief = self.call("handoff", "Log", "--brief")
+        self.assertIn("first decision", brief)
+        self.assertIn("new decision", brief)
+        self.assertIn("Next: verify totals", brief)
+        self.assertIn("omitted", brief)
+        self.assertLess(len(brief), len(full)//3)
+        self.assertIn(log, full)
+        self.assertEqual(self.call("handoff", "Log"), full)
+        self.call("handoff", "Missing", "--brief", fail=True)
+
     def test_collisions(self):
         for bad in ("..", "../escape", "NUL", "a/b", " x"):
             self.call("new",bad,fail=True)

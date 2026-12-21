@@ -11,7 +11,7 @@ cd "../MyWorkspace"
 python ws.py plan "Build a portfolio website"
 python ws.py new Portfolio --area dev --level 3
 python ws.py list
-python ws.py handoff Portfolio
+python ws.py handoff Portfolio --brief
 python ws.py backup "../Backups"
 python ws.py dashboard --backups "../Backups"
 ```
@@ -25,6 +25,10 @@ Send `$wk-fix` in a chat for the installed workspace. Add the project name or sy
 The skill requests a read-only engineering diagnosis, a minimal local fix in the parent chat and an independent review. The app needs to support project roles for the two reviews. If a role is unavailable, the skill reports the limitation. Review the project before deciding whether to trust it.
 
 ## Workspace commands
+
+The default instructions favor focused reads and reuse of verified results for unchanged inputs. Required tests and independent reviews still apply. At a milestone in a long chat, use the project notes to resume in a new chat. The kit does not change application settings or enforce a token budget.
+
+The `--brief` option keeps the full README and STATUS. For a changelog longer than 1,200 characters it shows the first 240 and last 900 characters with an omission notice. Omit the option for full history or when earlier decisions matter.
 
 Use level 0 for planning, 1 for an empty project, 2 for production and 3 for software. Keep the goal, progress and next step in README.md, CHANGELOG.md and STATUS.md. Update the State: line for the dashboard. Run `python ws.py new --help` to list area options.
 
