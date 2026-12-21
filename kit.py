@@ -16,7 +16,7 @@ from pathlib import Path
 from urllib.parse import quote, urlencode
 
 BASE = Path(__file__).resolve().parent
-VERSION = "1.0.2"
+VERSION = "1.0.3"
 AREAS = {
     "music": "01_Music", "dev": "02_Development", "creative": "03_Creative",
     "games": "04_Games", "research": "05_Research", "docs": "06_Documents",
@@ -27,6 +27,9 @@ RULES = [
     ("games", "games", "게임|godot|unity|game"),
     ("creative", "media", "썸네일|포스터|이미지|영상|디자인|video|image|design|thumbnail"),
     ("music", "music", "음악|작곡|가사|신곡|music|song|lyric"),
+    # A manual for an app is a document. A tool that produces manuals is software.
+    ("docs", "docs", r"(?:설명서|질문지)(?:를)?\s*(?:(?:작성|제작)(?:해)?|만들기|만들어)?"
+                     r"(?:\s*(?:줘|주세요))?[.!。]?$"),
     ("dev", "dev", "앱|웹|홈페이지|개발|코드|자동화|python|website|web app|software|program"),
     ("research", "docs", "조사|분석|논문|research|analy[sz]"),
     ("docs", "docs", "문서|일정|보고서|정리|document|report|itinerary|spreadsheet"),
@@ -196,7 +199,9 @@ def route(topic, area=None, level=None):
     owner = area or hit[0]
     section = next((s for a, s, _ in RULES if a == owner), "docs")
     if level is None:
-        if re.search(r"질문|알려\s*줘|설명|^how\b|\?$", topic.strip(), re.I):
+        # Keep deliverables such as 설명서 and 질문지 distinct from questions.
+        if re.search(r"질문(?!지)|알려\s*줘|설명(?!서)|^how\b|[?？]$|"
+                     r"(?:나요|까요|인가요|한가요|습니까|입니까)[.!。]?$", topic.strip(), re.I):
             level = 0
         elif re.search("단일|한 장|한 개|single|one file", topic, re.I):
             level = 1

@@ -31,6 +31,8 @@
 
 `python ws.py plan "포스터 한 장"`은 분류를 미리 보여 줍니다. 저장하지 않습니다. 명령에 개인 정보와 원문을 넣지 마세요. 이름과 주제가 같아도 저장 목적을 기준으로 선택합니다.
 
+1.0.3에서는 “웹 현황판은 어떻게 만드나요”처럼 물음표를 생략한 질문도 L0로 판정합니다. “웹 앱 사용법 설명서 제작”은 문서 L2, “웹 앱 설명서 제작 도구 개발”은 개발 L3입니다. 미리보기는 키워드를 사용하므로 실제 저장 목적과 다르면 `--area`와 `--level`로 직접 지정하세요.
+
 ## 6. 새 프로젝트와 기존 프로젝트 구분하기
 
 먼저 `python ws.py list`로 확인합니다. 새 작업은 예를 들어 `python ws.py new "Summer Notes" --area music --level 2`로 만듭니다. 이름은 한글·영문·숫자 등 문자와 숫자로 시작하며 공백, 밑줄, 하이픈을 포함할 수 있습니다.
@@ -65,6 +67,18 @@
 `.agents/skills`에 wk-route, wk-handoff, wk-review, wk-release가 있습니다. 예를 들어 “$wk-handoff로 Summer Notes의 남은 작업을 확인해 주세요”라고 요청합니다. `.codex/agents`의 wk_router, wk_producer, wk_engineer, wk_evidence, wk_reviewer는 선택용 역할입니다. 사용 중인 버전과 프로젝트 신뢰 설정에 따라 인식 여부를 확인하세요.
 
 인식 여부는 “파일을 열지 말고 현재 채팅에서 제공된 wk- 스킬과 wk_ 역할의 이름만 보여 주세요”로 확인하세요. 파일이 있다고 해서 역할이 활성화되는 것은 아닙니다. 프로젝트 신뢰 상태에 따라 Codex가 로컬 지침과 역할을 제외할 수 있습니다. 먼저 실행 파일과 지침을 검토하세요. 설치 프로그램은 프로젝트 신뢰 설정을 변경하지 않습니다.
+
+실제 위임을 확인할 때는 역할과 업무를 명시하세요. 예를 들어 “`wk_engineer`에게 웹 개발 요청과 웹 관련 질문의 분류가 다른지 점검하도록 위임해 주세요. 적합한 프로젝트 스킬을 골라 읽고, 실행한 명령과 결과를 보고해 주세요”라고 요청합니다.
+
+| 역할 | 함께 쓰기 좋은 스킬 | 확인할 결과 |
+|---|---|---|
+| `wk_router` | `wk-route` | 기존 후보, 이름 충돌, 신규 작업의 폴더와 등급 |
+| `wk_engineer` | `wk-review` | 구현 위험, 재현 절차와 실제 시험 결과 |
+| `wk_producer` | `wk-release` | 파일 형식, 누락 자료, 출처와 공개 범위 |
+| `wk_evidence` | `wk-review` | 문서와 기록의 일치 여부, 근거가 없는 주장 |
+| `wk_reviewer` | `wk-handoff`, `wk-review` | 인계 기록과 결과물의 차이 및 다음 확인 작업 |
+
+이 표는 업무별 조합 예시입니다. 역할과 스킬은 고정된 일대일 관계가 아닙니다. 위임 기록에서 실제 역할과 스킬 파일 조회, 검사 결과를 확인하세요. 다섯 역할은 관찰 결과를 보고합니다. 파일 수정이나 외부 게시를 수행하지 않도록 지시되어 있습니다.
 
 [Codex 지침](https://developers.openai.com/codex/guides/agents-md/) · [스킬](https://developers.openai.com/codex/skills/) · [역할](https://developers.openai.com/codex/subagents/) · [프로젝트 설정](https://developers.openai.com/codex/config-basic/)
 

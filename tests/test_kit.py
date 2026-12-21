@@ -75,6 +75,26 @@ class Kit(unittest.TestCase):
         self.assertIn("L0",self.call("plan","설명해 줘"))
         self.assertEqual(sorted(before),sorted(self.ws.rglob("*")))
 
+    def test_korean_question_routes(self):
+        for topic in ("웹 현황판은 어떻게 만드나요", "웹 현황판은 어떻게 만드나요?",
+                      "웹 앱의 장점은？", "웹 앱은 무엇인가요", "웹 앱도 가능할까요"):
+            with self.subTest(topic=topic):
+                line = self.call("plan", topic).splitlines()[0]
+                self.assertTrue(line.startswith("L0 |") and line.endswith("| dev | chat only"), line)
+        self.assertIn("L3 |", self.call("plan", "웹 개발은 가능한가요", "--level", 3))
+        self.call("new", "NoFolder", "--topic", "웹 현황판은 어떻게 만드나요", fail=True)
+        self.assertEqual(self.call("list"), "")
+
+    def test_document_deliverables_and_software(self):
+        for topic in ("웹 앱 사용법 설명서 제작", "웹 설문 질문지 만들기", "앱 설명서를 작성해 주세요"):
+            with self.subTest(topic=topic):
+                self.assertIn("L2 | 📄 문서·분석 | docs | 06_Documents", self.call("plan", topic))
+        for topic in ("웹 현황판 개발", "질문지 생성 웹 앱 개발", "웹 앱 설명서 제작 도구 개발"):
+            with self.subTest(topic=topic):
+                self.assertIn("L3 | 💻 개발 | dev | 02_Development", self.call("plan", topic))
+        self.assertIn("L3 |", self.call("plan", "앱 설명서 제작", "--area", "dev"))
+        self.assertIn("L0 |", self.call("plan", "앱 설명서 작성은 어떻게 하나요"))
+
     def test_levels_and_handoff(self):
         self.call("new","Zero","--level",0,fail=True)
         self.call("new","One","--level",1,"--area","dev")
