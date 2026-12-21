@@ -36,6 +36,20 @@ Use level 0 for planning, 1 for an empty project, 2 for production and 3 for sof
 
 Verify a trusted ZIP with `python ws.py verify "path/to/snapshot.zip"`. Restore with `python ws.py restore "path/to/snapshot.zip" "../Recovered"`. Both installation and restore require a new folder. Backups are unencrypted, selective and limited to 20,000 entries and 2 GiB. Common secrets, build caches, temporary files, logs, ZIPs and Git history are excluded by name. Ordinary files can still contain secrets. Checksums do not authenticate the source. Review backups privately.
 
-Run `python -I -B tests/test_kit.py -v` in the distribution directory to run the local checks. Installation creates no scheduled tasks and sends no data. To upgrade, test a fresh installation separately and review local customizations before migrating. See the [MIT license](../LICENSE).
+Run `python -I -B tests/test_kit.py -v` in the distribution directory to run the local checks. Installation creates no scheduled tasks and sends no data. See the [MIT license](../LICENSE).
 
 On Windows, run `python ws.py open` in the installed folder to request that Codex Desktop open it. Verify the project path in the app. The command sends no chat message and makes no trust changes. The optional `--dry-run` prints a local link containing your folder path. Keep that link private.
+
+## Update an existing workspace
+
+Version 1.4.0 supports official releases 1.0.0 through 1.0.3, 1.1.0, 1.2.0 and 1.3.0. Save your work and pause editors and sync tools. Extract the latest ZIP outside your workspace. Review the release, open PowerShell beside the new kit.py and replace the example path with the folder containing your existing ws.py.
+
+```powershell
+python kit.py update "../MyWorkspace"
+```
+
+Append `--dry-run` to preview changes first. The updater verifies a selective backup before replacing ws.py and untouched built-in instructions or skills. It keeps projects, policy, local settings, roles and sidebar choice. Edited templates and removed skills are skipped. Compare skipped files against a fresh installation if you need new defaults. A modified or unknown ws.py stops the update. Repeating an up-to-date install creates no extra backup.
+
+Keep the sibling MyWorkspace.kit-updates directory private and alongside the original installation. The ZIP has the exclusions and limits described above. Updates run locally. File replacement errors trigger a rollback attempt. After an interruption, run update once to recover and again to upgrade.
+
+To undo the latest update or retry recovery, run `python kit.py rollback "../MyWorkspace"` from the same distribution. It restores only files changed by the updater. Close locked files first. If a changed file has since been edited or the backup is damaged, recovery stops. Keep both copies and compare them. Use `python kit.py verify "path/to/snapshot.zip"` and `python kit.py restore "path/to/snapshot.zip" "../Recovered"` to check a trusted backup and restore its contents separately.

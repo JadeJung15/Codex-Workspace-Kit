@@ -16,7 +16,7 @@ from pathlib import Path
 from urllib.parse import quote, urlencode
 
 BASE = Path(__file__).resolve().parent
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 AREAS = {
     "music": "01_Music", "dev": "02_Development", "creative": "03_Creative",
     "games": "04_Games", "research": "05_Research", "docs": "06_Documents",
@@ -157,8 +157,8 @@ def fresh(path):
     return checked(path, True)
 
 
-def policy():
-    p = json.loads(text(BASE / "policy.json"))
+def policy(root=BASE):
+    p = json.loads(text(root / "policy.json"))
     require(p["format"] == 1 and sorted(p["sections"]) == sorted(SECTIONS)
             and set(p["levels"]) == {"2", "3"}
             and 1 <= p["review_days"] <= 3650, "Invalid policy")
@@ -170,7 +170,7 @@ def policy():
     return p
 
 
-def install(destination, sidebar):
+def install(destination, sidebar, quiet=False):
     p = policy()
     for src in (Path(__file__), BASE / "policy.json", BASE / "LICENSE"):
         checked(src)
@@ -241,6 +241,8 @@ user choices. Batch independent reads, filter tool output to relevant lines
 and keep replies concise. Reuse verified facts only for matching inputs,
 versions and scope. Recheck changes, uncertainty and requested verification.
 Never skip evidence, safety checks, tests or the independent wk-fix review.
+Only update on request using the separate release's kit.py update command.
+Preserve local overrides. Review skips and verify the backup before rollback.
 
 ## Sidebar
 {mode}
@@ -264,7 +266,8 @@ Never include names, paths or account details. Follow-ups keep the same title.
         body = f'name = "wk_{key}"\ndescription = "{purpose}"\n'
         body += f'developer_instructions = "{purpose} Report observations only. Do not edit files or contact services."\n'
         write(agents / (key + ".toml"), body)
-    print(f"Ready: {root}\nOpen this folder in Codex or run python ws.py --help from it.")
+    if not quiet:
+        print(f"Ready: {root}\nOpen this folder in Codex or run python ws.py --help from it.")
 
 
 def route(topic, area=None, level=None):
@@ -472,9 +475,9 @@ def extract(path, destination=None):
     return len(manifest)
 
 
-def backup(folder):
+def backup(folder, root=BASE):
     folder = Path(folder).resolve()
-    require(not folder.is_relative_to(BASE), "Keep the backup outside the workspace")
+    require(not folder.is_relative_to(root), "Keep the backup outside the workspace")
     folder.mkdir(parents=True, exist_ok=True)
     name = "workspace-" + now().replace(":", "").replace(".", "") + ".zip"
     skipped, manifest = [], {}
@@ -482,8 +485,8 @@ def backup(folder):
         path = Path(stage) / name
         total = 0
         with zipfile.ZipFile(path, "x", compression=zipfile.ZIP_DEFLATED) as z:
-            for item, directory in walk(BASE, skipped):
-                key = item.relative_to(BASE).as_posix()
+            for item, directory in walk(root, skipped):
+                key = item.relative_to(root).as_posix()
                 require(key.casefold() != "manifest.json" and len(manifest) < MAX_FILES,
                         "Reserved file name or file count exceeded")
                 if directory:
@@ -504,6 +507,296 @@ def backup(folder):
         require(not final.exists(), "Name collision")
         path.rename(final)
     print(f"Verified {count} entries, skipped {len(skipped)} items or subtrees.\n{final}")
+    return final
+
+
+# SHA-256 of unmodified public releases, grouped for readability. Never import the target.
+PRIOR_RUNNERS = {
+    "1.0.0": "92ccb3b9:b1aa48bd:a9e8afa1:6dd9d497:7a9cf269:aa1b41f6:4b37955a:a42b66f4",
+    "1.0.1": "465ee1dc:cfb2f027:36a3a18a:75ddc0fc:8c882bf7:13e5b58e:2a24a196:d430b9a0",
+    "1.0.2": "ecfa3e96:02b76403:54efcbd0:9d4d123c:d2921654:5ac41709:1d24164a:8edbdd6b",
+    "1.0.3": "259f72eb:41186e4d:27b46c80:df800ad3:6496e685:744cc2a2:9a30d674:57fa6eb5",
+    "1.1.0": "61ab85de:eefee7e0:3a1833e2:984dafd8:4e2ec199:333fb57a:23e086ba:7b6d3bd7",
+    "1.2.0": "89ac4bd6:b7f86971:58327711:df07c5d1:e5590629:00814317:cdf0aa91:8b7a7553",
+    "1.3.0": "fa71ef16:0552d116:7721ede8:3cac4eb4:ceec9f79:50aa58eb:da7c8d6c:4e5b7aab",
+}
+# Files that used to differ across versions. User-owned files are never on this list.
+PRIOR_TEMPLATES = {
+    "AGENTS.md": {
+        "3d9b8743:6f58284d:2451e945:e89576f8:ae8b8bc3:4304746f:fdc21d83:5f4534dc": "1.2.0",
+        "003b89ce:001f8934:a8a7704a:a468c34c:1b596e8a:851614f0:75b34504:0cfc453e": "1.2.0-s",
+        "542a352d:22a1a5b0:55292f91:394a5794:33b15482:545f126e:b65226e4:aec0474a": "1.0.0 1.0.1 1.0.2 1.0.3",
+        "65670f07:7854dca2:fd619804:4fdb4f26:8c1acfd4:f433323b:5e820dca:01c9b7ea": "1.0.1-s 1.0.2-s 1.0.3-s",
+        "ab232c8e:e14af3f3:a6d0f945:fb3740a0:e498a9a2:e8aaf2d0:ca116923:b4694db9": "1.3.0",
+        "84427ee1:b8434a69:e0028ee9:868ebabe:cc792834:b506e41a:ce8c07ab:2fd75f58": "1.3.0-s",
+        "2c3450a2:5316004f:8601799e:aa1f9310:c22b3956:a4eb4da6:212eb180:16f122c9": "1.0.0-s",
+        "2566d5c5:50192633:a55a206c:fbbb0536:79d8e553:13e82c71:0cd7668d:66072b14": "1.1.0",
+        "225b1e5b:44d963cf:43f3e7ec:18eb7521:4c9e5040:9c440d79:4132c261:ba0cbbcd": "1.1.0-s",
+    },
+    ".agents/skills/wk-fix/SKILL.md": {
+        "c0f139aa:79e79db5:ae414e80:af610e5f:d0f6f108:4d53a0fe:a03038ae:a99225df": "1.2.0",
+        "2298a420:7765c285:03929fd5:0e7e8d80:88c9381f:94f40b80:25987748:33075330": "1.3.0",
+        "875fd19d:2c9d6bcb:83a59e55:a88e1de0:b55d42aa:a76ac714:66c52ea4:64213d81": "1.1.0",
+    },
+    ".agents/skills/wk-handoff/SKILL.md": {
+        "003d6c75:d088de03:31f25c05:314cfe75:3dd4b007:20a6bb56:59fcf3f2:d95d9776": "1.2.0",
+        "e89cee64:ac258ead:1814861c:7969cb7b:a93e11a5:1e819e8e:c03d5f0d:c090b0ce": "1.0.0 1.0.1 1.0.2 1.0.3 1.1.0",
+        "443a7f40:4b3a4e5a:903704fd:5ef02256:16ec556a:2c2c2c79:4fdf7295:f794a573": "1.3.0",
+    },
+    ".agents/skills/wk-release/SKILL.md": {
+        "2a6e9788:de889987:47c56e67:0ff98477:e6574484:ea0b6bcf:9f5b6a7e:114a2808": "1.2.0 1.3.0",
+        "727bb220:a6d6352b:1cb3f852:8e550cc3:d4cf627b:0315c62c:8802acb8:d20f00ca": "1.0.0 1.0.1 1.0.2 1.0.3 1.1.0",
+    },
+    ".agents/skills/wk-review/SKILL.md": {
+        "e317e717:1702eb9d:0352d275:529f0bc5:f22090e0:105ccb0e:a0445549:0e3e5d5d": "1.2.0 1.3.0",
+        "aa2e60b2:9b8e47e1:55f542d9:f74bf827:abde1f16:fe43e827:160da2f5:0e08e2cd": "1.0.0 1.0.1 1.0.2 1.0.3 1.1.0",
+    },
+    ".agents/skills/wk-route/SKILL.md": {
+        "d55e2d7a:5d092307:bd8f4fd0:ed217318:a40b7bb7:3a07eb0d:5da8d982:09fb2170": "1.2.0 1.3.0",
+        "0062df0a:c2ac2dc2:5899401c:e69fd175:7806a2eb:a3ac2568:fd6822ae:5dda8820": "1.0.0 1.0.1 1.0.2 1.0.3 1.1.0",
+    },
+}
+
+FIX_FOLDER = ".agents/skills/wk-fix"
+FIX_FILES = (FIX_FOLDER + "/SKILL.md", FIX_FOLDER + "/agents/openai.yaml")
+UPDATABLE = set(PRIOR_TEMPLATES) | set(FIX_FILES) | {"ws.py"}
+
+
+def release_id(data):
+    return hashlib.sha256(data.replace(b"\r\n", b"\n")).digest().hex(":", 4)
+
+
+def checksum(path):
+    if not os.path.lexists(path):
+        return None
+    with checked(path).open("rb") as stream:
+        return digest(stream)
+
+
+def managed_path(root, key):
+    require(key in UPDATABLE, "Unknown update path")
+    parent = root
+    for name in key.split("/")[:-1]:
+        parent = parent / name
+        if os.path.lexists(parent):
+            checked(parent, True)
+    return root / key
+
+
+def recognize(root):
+    installed = checked(root / "ws.py").read_bytes()
+    code = release_id(installed)
+    if code == release_id(checked(Path(__file__)).read_bytes()):
+        return VERSION
+    prior = next((v for v, known in PRIOR_RUNNERS.items() if known == code), None)
+    require(prior, "Modified or unrecognized ws.py. Keep this installation and compare a new one.")
+    return prior
+
+
+def plan_update(root, version):
+    # Render clean files from the trusted distribution. Never load Python from the target.
+    current = checked(root / "AGENTS.md").read_bytes()
+    modes = PRIOR_TEMPLATES["AGENTS.md"].get(release_id(current), "").split()
+    sidebar = version + "-s" in modes
+    new_fix = (version.startswith("1.0.") and os.path.lexists(root / ".agents/skills")
+               and not os.path.lexists(root / FIX_FOLDER))
+    changes, payload = {}, {}
+    with tempfile.TemporaryDirectory() as temp:
+        fresh_install = Path(temp) / "new"
+        install(fresh_install, sidebar, quiet=True)
+        # Publish the runner last. Never replace policy, user profiles or project data.
+        for key in sorted(UPDATABLE, key=lambda item: (item == "ws.py", item)):
+            target = managed_path(root, key)
+            data = checked(fresh_install / key).read_bytes()
+            before = checksum(target)
+            after = hashlib.sha256(data).hexdigest()
+            if before == after:
+                continue
+            if key == "ws.py":
+                require(recognize(root) == version, "Runner changed during planning")
+            elif before is None:
+                if key not in FIX_FILES or not new_fix:
+                    print("Preserved absence:", key)
+                    continue
+            else:
+                known = PRIOR_TEMPLATES.get(key, {})
+                versions = known.get(release_id(checked(target).read_bytes()), "").split()
+                if version not in versions and version + "-s" not in versions:
+                    print("Preserved local file:", key)
+                    continue
+            changes[key] = [before, after]
+            payload[key] = data
+    require("ws.py" in changes, "Unexpected version match")
+    print(f"Update {version} -> {VERSION}")
+    for key in changes:
+        print("Update:" if changes[key][0] else "Add:", key)
+    return changes, payload
+
+
+def replace_bytes(path, data, expected):
+    # Use the same filesystem for the temporary file and the atomic replacement.
+    fd, temp = tempfile.mkstemp(dir=path.parent, prefix=".kit-stage-")
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        require(checksum(path) == expected, "Destination changed during update")
+        if expected is not None:
+            shutil.copymode(path, temp)
+        os.replace(temp, path)
+    finally:
+        Path(temp).unlink(missing_ok=True)
+
+
+def read_originals(archive, changes):
+    originals = {}
+    with zipfile.ZipFile(checked(archive)) as z:
+        names = set(z.namelist())
+        for key, (before, after) in changes.items():
+            require(key in UPDATABLE and isinstance(after, str) and re.fullmatch("[0-9a-f]{64}", after),
+                    "Bad update entry")
+            if before is None:
+                require(key in FIX_FILES and key not in names, "Unexpected addition")
+                originals[key] = None
+            else:
+                require(key in names, "Update file missing from backup")
+                data = z.read(key)
+                require(hashlib.sha256(data).hexdigest() == before, "Update backup differs")
+                originals[key] = data
+    return originals
+
+
+def undo(root, record):
+    info = json.loads(text(record))
+    require(isinstance(info, dict) and info.get("format") == 1, "Unrecognized update record")
+    name = info["archive"]
+    safe_part(name)
+    require(name.startswith("workspace-") and name.endswith(".zip"), "Invalid update archive")
+    archive = record.parent / name
+    require(checksum(archive) == info["sha256"], "Update backup changed")
+    extract(archive)
+    changes = info["changes"]
+    require(isinstance(changes, dict) and "ws.py" in changes and set(changes) <= UPDATABLE,
+            "Invalid update record")
+    originals = read_originals(archive, changes)
+    # Check every affected file first. Never overwrite edits made after the update.
+    for key, (before, after) in changes.items():
+        require(checksum(managed_path(root, key)) in (before, after),
+                f"File changed since update: {key}. Preserve edits and review the backup.")
+    for key in reversed(changes):
+        before, after = changes[key]
+        path = managed_path(root, key)
+        if checksum(path) == before:
+            continue
+        if before is None:
+            require(checksum(path) == after, "New file changed")
+            path.unlink()  # only a verified, updater-created file absent from the ZIP
+        else:
+            replace_bytes(path, originals[key], after)
+        require(checksum(path) == before, "Rollback verification failed")
+    if all(changes.get(key, [1])[0] is None for key in FIX_FILES):
+        for key in (FIX_FOLDER + "/agents", FIX_FOLDER):
+            folder = root / key
+            if os.path.lexists(folder) and not any(checked(folder, True).iterdir()):
+                folder.rmdir()
+    done = record.with_name(name + ".undone.json")
+    require(not os.path.lexists(done), "Rollback record already exists")
+    record.rename(done)
+    print("Rollback verified. Backup:", archive)
+
+
+def apply_update(root, history, version):
+    changes, payload = plan_update(root, version)
+    archive = backup(history, root)
+    read_originals(archive, changes)
+    pending = history / "pending.json"
+    info = {"format": 1, "archive": archive.name, "sha256": checksum(archive), "changes": changes}
+    replace_bytes(pending, json.dumps(info).encode("utf-8"), None)
+    try:
+        for key, (before, after) in changes.items():
+            path = managed_path(root, key)
+            if before is None:
+                path.parent.mkdir(parents=True, exist_ok=True)
+            replace_bytes(path, payload[key], before)
+            require(checksum(path) == after, "Write verification failed")
+        policy(root)
+        require(recognize(root) == VERSION, "Version verification failed")
+        for key, (_, after) in changes.items():
+            require(checksum(managed_path(root, key)) == after, "Changed during verification")
+        last = history / "last.json"
+        if os.path.lexists(last):
+            prior = json.loads(text(last))
+            require(isinstance(prior, dict) and prior.get("format") == 1, "Unknown prior record")
+        os.replace(pending, last)
+    except BaseException as problem:
+        try:
+            undo(root, pending)
+        except BaseException as failure:
+            raise RuntimeError(f"Recovery pending. Close editors and run kit.py rollback again. "
+                               f"Backup: {archive}. {failure}") from problem
+        raise RuntimeError(f"Update rolled back: {problem}") from problem
+    print(f"Updated to {VERSION}. Backup: {archive}")
+
+
+def update_workspace(folder, dry_run=False, rollback=False):
+    root = checked(Path(os.path.abspath(folder)), True)
+    require(root.resolve() == root and root != BASE and not BASE.is_relative_to(root),
+            "Use a separate distribution and an ordinary workspace folder")
+    require(text(root / ".workspace-kit") == "1\n", "Not an installed workspace")
+    history = root.with_name(root.name + ".kit-updates")
+    marker = history / ".kit-history"
+    identity = str(root.stat().st_dev) + "-" + str(root.stat().st_ino)
+    if os.path.lexists(history):
+        checked(history, True)
+        require(os.path.lexists(marker) and text(marker) == identity,
+                "Backup folder already exists for another workspace or the folder identity changed")
+    pending, last = history / "pending.json", history / "last.json"
+    version = None
+    if rollback:
+        require(os.path.lexists(pending) or os.path.lexists(last), "No recorded update")
+    elif not os.path.lexists(pending):
+        policy(root)
+        version = recognize(root)
+        if version == VERSION:
+            print(f"Already up to date: {VERSION}")
+            return
+        require(os.path.lexists(root / "AGENTS.md"),
+                "AGENTS.md is required for verified backups. Restore it first.")
+        if dry_run:
+            plan_update(root, version)
+            print("Dry run. Backup location:", history)
+            return
+    require(not dry_run, "Interrupted update. Run rollback first.")
+    if not os.path.lexists(history):
+        history.mkdir(mode=0o700)
+        write(marker, identity)
+    checked(history, True)
+    require(text(marker) == identity, "Backup folder changed")
+    lock = history / "update.lock"
+    if os.path.lexists(lock):
+        checked(lock)
+    # Kernel locks are released even after a terminated process.
+    with lock.open("a+b") as stream:
+        stream.seek(0)
+        try:
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as error:
+            raise ValueError("Cannot lock update history. Check for another updater.") from error
+        if os.path.lexists(pending):
+            undo(root, pending)
+            if not rollback:
+                print("Interrupted update recovered. Run update again to upgrade.")
+            return
+        if rollback:
+            return undo(root, last)
+        require(version and recognize(root) == version, "Workspace changed. Run update again.")
+        apply_update(root, history, version)
 
 
 def dashboard(backups):
@@ -586,6 +879,10 @@ def main():
     init = sub.add_parser("init", help="Install into a new folder")
     init.add_argument("destination")
     init.add_argument("--sidebar", action="store_true", help="Opt into title and section instructions")
+    update = sub.add_parser("update", help="Update an existing workspace from this release")
+    update.add_argument("workspace", type=Path)
+    update.add_argument("--dry-run", action="store_true", help="List changes without writing to the workspace")
+    sub.add_parser("rollback", help="Undo a pending or latest kit update").add_argument("workspace", type=Path)
     for action in ("plan", "new"):
         cmd = sub.add_parser(action, help="Preview routing" if action == "plan" else "Create one project")
         if action == "new":
@@ -613,6 +910,9 @@ def main():
     args = parser.parse_args()
     if args.action == "init":
         return install(args.destination, args.sidebar)
+    if args.action in ("update", "rollback"):
+        require(Path(__file__).name == "kit.py", "Use kit.py in a separate distribution folder")
+        return update_workspace(args.workspace, getattr(args, "dry_run", False), args.action == "rollback")
     if args.action in ("verify", "restore"):
         count = extract(args.archive)
         if args.action == "restore":

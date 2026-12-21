@@ -1,5 +1,8 @@
 """Black-box tests. Each test works under its own temporary directory."""
 import hashlib
+import importlib.util
+import os
+from unittest.mock import patch
 import json
 from pathlib import Path
 import subprocess
@@ -276,6 +279,166 @@ class Kit(unittest.TestCase):
             self.assertRegex(self.call("restore",path,self.tmp/"blocked",fail=True),
                              "Unsafe file name|Invalid archive entry")
             self.assertFalse((self.tmp/"blocked").exists())
+
+    def test_update_guards_and_repeat(self):
+        before = self.tree()
+        self.assertIn("up to date", self.call_installer("update", self.ws))
+        self.assertEqual(self.tree(), before)
+        self.call_installer("update", self.tmp / "unknown", fail=True)
+        (self.ws / "ws.py").write_text("raise SystemExit('never run')", "utf-8")
+        before = self.tree()
+        self.assertIn("unrecognized", self.call_installer("update", self.ws, fail=True))
+        self.assertEqual(self.tree(), before)
+        self.assertFalse(self.history().exists())
+
+    def call_installer(self, *args, fail=False):
+        r = subprocess.run([sys.executable, "-I", "-B", str(SRC/"kit.py"), *map(str,args)],
+                           capture_output=True, encoding="utf-8", cwd=self.tmp, timeout=20)
+        self.assertEqual(bool(r.returncode), fail, r.stdout + r.stderr)
+        return r.stdout + r.stderr
+
+    def history(self):
+        return self.ws.with_name(self.ws.name + ".kit-updates")
+
+    def tree(self):
+        return {p.relative_to(self.ws).as_posix(): p.read_bytes() if p.is_file() else None
+                for p in self.ws.rglob("*")}
+
+    def earlier(self):
+        # A local test double registered only in this process. No old program is executed.
+        spec = importlib.util.spec_from_file_location("release", SRC/"kit.py")
+        kit = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(kit)
+        old = b"# previous application\n"
+        (self.ws/"ws.py").write_bytes(old)
+        kit.PRIOR_RUNNERS["1.0.0"] = kit.release_id(old)
+        rule = b"# previous default\n"
+        (self.ws/"AGENTS.md").write_bytes(rule)
+        kit.PRIOR_TEMPLATES["AGENTS.md"][kit.release_id(rule)] = "1.0.0"
+        for rel in ("SKILL.md","agents/openai.yaml"):
+            (self.ws/".agents/skills/wk-fix"/rel).unlink()
+        (self.ws/".agents/skills/wk-fix/agents").rmdir()
+        (self.ws/".agents/skills/wk-fix").rmdir()
+        return kit
+
+    def test_update_and_selective_rollback(self):
+        kit = self.earlier()
+        (self.ws/"AGENTS.md").write_text("My custom instructions", "utf-8")
+        settings = self.ws/".codex/config.toml"
+        settings.write_text("# local settings", "utf-8")
+        before = self.tree()
+        kit.update_workspace(self.ws, dry_run=True)
+        self.assertFalse(self.history().exists())
+        self.assertEqual(before, self.tree())
+        kit.update_workspace(self.ws)
+        self.assertTrue((self.ws/".agents/skills/wk-fix/SKILL.md").is_file())
+        self.assertEqual((self.ws/"AGENTS.md").read_text("utf-8"), "My custom instructions")
+        self.assertEqual(settings.read_bytes(),before[".codex/config.toml"])
+        archive, = self.history().glob("*.zip")
+        self.call_installer("verify",archive)
+        later = self.ws/"06_Documents/later.txt"
+        later.write_text("new work", "utf-8")
+        kit.update_workspace(self.ws, rollback=True)
+        self.assertEqual(self.tree(),{**before,"06_Documents/later.txt":b"new work"})
+
+    def test_missing_instructions_stop_before_backup(self):
+        kit = self.earlier()
+        (self.ws/"AGENTS.md").unlink()
+        before = self.tree()
+        with self.assertRaisesRegex(ValueError, "AGENTS.md is required"):
+            kit.update_workspace(self.ws)
+        self.assertEqual(before, self.tree())
+        self.assertFalse(self.history().exists())
+
+    def test_deleted_skill_stays_absent(self):
+        kit = self.earlier()
+        absent = self.ws/".agents/skills/wk-review/SKILL.md"
+        absent.unlink()
+        before = self.tree()
+        kit.update_workspace(self.ws)
+        self.assertFalse(absent.exists())
+        kit.update_workspace(self.ws, rollback=True)
+        self.assertEqual(before, self.tree())
+
+    def test_failed_backup_stops_before_writes(self):
+        kit = self.earlier()
+        before = self.tree()
+        with patch.object(kit, "extract", side_effect=OSError("mock backup failure")):
+            with self.assertRaises(OSError):
+                kit.update_workspace(self.ws)
+        self.assertEqual(before, self.tree())
+        self.assertFalse((self.history()/"pending.json").exists())
+
+    def test_unowned_history_preserved(self):
+        kit = self.earlier()
+        self.history().mkdir()
+        note = self.history()/"last.json"
+        note.write_bytes(b"unrelated file")
+        before = self.tree()
+        with self.assertRaisesRegex(ValueError,"already exists"):
+            kit.update_workspace(self.ws)
+        self.assertEqual(note.read_bytes(), b"unrelated file")
+        self.assertEqual(before, self.tree())
+
+    def test_pending_recovery(self):
+        kit = self.earlier()
+        before = self.tree()
+        kit.update_workspace(self.ws)
+        (self.history()/"last.json").rename(self.history()/"pending.json")
+        (self.ws/"ws.py").write_bytes(before["ws.py"])
+        kit.update_workspace(self.ws)
+        self.assertEqual(before, self.tree())
+        self.assertFalse((self.history()/"pending.json").exists())
+
+    def test_managed_link_refused(self):
+        kit = self.earlier()
+        original = self.tmp / "instructions.txt"
+        original.write_bytes(b"user data")
+        (self.ws/"AGENTS.md").unlink()
+        try:
+            (self.ws/"AGENTS.md").hardlink_to(original)
+        except OSError:
+            self.skipTest("Hard links unavailable on this volume")
+        before = self.tree()
+        with self.assertRaises(ValueError):
+            kit.update_workspace(self.ws)
+        self.assertEqual(before, self.tree())
+        self.assertEqual(original.read_bytes(), b"user data")
+
+    def test_failed_update_restores_previous_files(self):
+        kit = self.earlier()
+        before = self.tree()
+        replace = os.replace
+        def fail_runner(src, dst):
+            if Path(dst) == self.ws/"ws.py":
+                self.assertNotEqual(before["AGENTS.md"], (self.ws/"AGENTS.md").read_bytes())
+                raise PermissionError("mock sharing violation")
+            return replace(src,dst)
+        with patch.object(kit.os, "replace", side_effect=fail_runner):
+            with self.assertRaisesRegex(RuntimeError,"rolled back"):
+                kit.update_workspace(self.ws)
+        self.assertEqual(before, self.tree())
+        self.assertFalse((self.history()/"pending.json").exists())
+        kit.update_workspace(self.ws)
+        self.assertEqual((self.ws/"ws.py").read_bytes(),(SRC/"kit.py").read_bytes())
+
+    def test_rollback_protects_later_edits_and_rejects_corruption(self):
+        kit = self.earlier()
+        kit.update_workspace(self.ws)
+        path = self.ws/"AGENTS.md"
+        original = path.read_bytes()
+        path.write_bytes(b"user edit")
+        edited = self.tree()
+        with self.assertRaisesRegex(ValueError,"changed"):
+            kit.update_workspace(self.ws, rollback=True)
+        self.assertEqual(self.tree(), edited)
+        path.write_bytes(original)
+        archive, = self.history().glob("*.zip")
+        archive.write_bytes(b"invalid archive")
+        before = self.tree()
+        with self.assertRaises(ValueError):
+            kit.update_workspace(self.ws, rollback=True)
+        self.assertEqual(before,self.tree())
 
     def test_corruption(self):
         folder = self.tmp/"copies"
