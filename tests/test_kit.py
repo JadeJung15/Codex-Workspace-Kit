@@ -1,4 +1,5 @@
 """Black-box tests. Each test works under its own temporary directory."""
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -41,6 +42,10 @@ class Kit(unittest.TestCase):
         self.assertIn("Follow-ups keep the same title", rules)
         self.assertIn("manual titles take precedence", rules)
         self.assertIn("existing custom placements", rules)
+        self.assertIn('list_threads({mode:"recent",limit:8})', rules)
+        self.assertIn("pinnedThreads", rules)
+        self.assertIn("--context", (self.ws/"AGENTS.md").read_text("utf-8"))
+        self.assertIn("--artifact", (self.ws/".agents/skills/wk-handoff/SKILL.md").read_text("utf-8"))
         self.assertEqual(len([line for line in rules.splitlines() if line.startswith("- ")]), 7)
         for root in (self.ws, alt):
             skills = {p.parent.name for p in (root / ".agents/skills").glob("*/SKILL.md")}
@@ -141,6 +146,83 @@ class Kit(unittest.TestCase):
         self.assertIn(log, full)
         self.assertEqual(self.call("handoff", "Log"), full)
         self.call("handoff", "Missing", "--brief", fail=True)
+
+    def context_project(self):
+        self.call("new", "Sample", "--area", "docs", "--level", 2)
+        return self.ws / "06_Documents/Sample"
+
+    def recorded(self, project, name, data, label="SHA256"):
+        sha = hashlib.sha256(data).hexdigest()
+        (project/"STATUS.md").write_text(f"State: open\nNext: Check totals\n- {label} · {name} · {sha}\n", "utf-8")
+
+    def context(self, name, fail=False):
+        return self.call("handoff", "Sample", "--context", "--artifact", name, fail=fail)
+
+    def test_context_notes_and_scope(self):
+        p = self.context_project()
+        (p.parent/"AGENTS.md").write_text("area rule", "utf-8")
+        (p/"AGENTS.md").write_text("superseded", "utf-8")
+        (p/"AGENTS.override.md").write_text("project rule", "utf-8")
+        (p/".git").mkdir()
+        (p/"CHANGELOG.md").write_text("first\n" + ("history\n"*400) + "last", "utf-8")
+        original = self.call("handoff", "Sample")
+        result = self.call("handoff", "Sample", "--context")
+        for word in ("area rule", "project rule", "Git", "first", "last", "omitted", "README.md", "STATUS.md"):
+            self.assertIn(word, result)
+        self.assertNotIn("superseded", result)
+        self.assertNotIn(str(self.ws), result)
+        self.assertEqual(self.call("handoff", "Sample"), original)
+        self.call("handoff", "Sample", "--brief", "--context", fail=True)
+        self.call("handoff", "Sample", "--artifact", "data.txt", fail=True)
+        (self.ws/"01_Music/Sample").mkdir()
+        self.call("handoff", "Sample", "--context", fail=True)
+
+    def test_context_verified_text(self):
+        p = self.context_project()
+        (p/"proof").mkdir()
+        rel = "proof/표.csv"
+        data = "item,qty\npear,4\n".encode()
+        (p/rel).write_bytes(data)
+        self.assertNotIn("pear,4", self.context(rel))
+        for label in ("SHA256", "검증 파일"):
+            self.recorded(p, rel, data, label)
+            self.assertIn("pear,4", self.context(rel))
+            self.assertNotIn("pear,4", self.call("handoff", "Sample", "--context"))
+        with (p/"STATUS.md").open("a", encoding="utf-8") as out:
+            out.write("- SHA256 · missing.txt · " + "0"*64 + "\n")
+        self.assertNotIn("pear,4", self.context(rel))
+        self.recorded(p, rel, data)
+        (p/rel).write_bytes(data+b"altered")
+        self.assertNotIn("altered", self.context(rel))
+        self.assertIn("Review", self.context(rel))
+        self.assertEqual((p/rel).read_bytes(),data+b"altered")
+
+    def test_context_bounds(self):
+        p = self.context_project()
+        for raw, allowed in [(b"z"*8192, True), (b"z"*8193, False),
+                             (b"z"*10+b"\x00", False), (b"z"*10+b"\xff", False)]:
+            (p/"note.txt").write_bytes(raw)
+            self.recorded(p, "note.txt", raw)
+            self.assertEqual("zzzz" in self.context("note.txt"), allowed)
+
+    def test_context_rejects_unsafe_preview(self):
+        p = self.context_project()
+        data = b"sample sentinel"
+        for name in ("../outside.txt", "config.json", "credentials.txt", ".env.txt",
+                     "a:stream.txt", "access_token.csv", "/file.txt", r"..\file.txt"):
+            with self.subTest(name=name):
+                if name in ("credentials.txt", ".env.txt", "access_token.csv", "config.json"):
+                    (p/name).write_bytes(data)
+                self.recorded(p, name, data)
+                self.assertNotIn("sample sentinel", self.context(name, fail=True))
+        outside = self.tmp/"external.txt"
+        outside.write_bytes(data)
+        try:
+            (p/"alias.txt").hardlink_to(outside)
+        except OSError:
+            self.skipTest("Hard links unavailable on this volume")
+        self.recorded(p,"alias.txt",data)
+        self.assertNotIn("sample sentinel", self.context("alias.txt"))
 
     def test_collisions(self):
         for bad in ("..", "../escape", "NUL", "a/b", " x"):

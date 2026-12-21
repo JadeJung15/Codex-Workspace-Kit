@@ -16,7 +16,7 @@ from pathlib import Path
 from urllib.parse import quote, urlencode
 
 BASE = Path(__file__).resolve().parent
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 AREAS = {
     "music": "01_Music", "dev": "02_Development", "creative": "03_Creative",
     "games": "04_Games", "research": "05_Research", "docs": "06_Documents",
@@ -41,7 +41,7 @@ SECTIONS = {
 }
 SKILLS = {
     "route": "Choose a folder and project level before starting. Run the plan command with a generic topic. Check existing names before creating anything.",
-    "handoff": "Resume a project. Use python ws.py handoff \"ExactName\" --brief and inspect relevant artifacts together. Expand omitted history for constraints, conflicts or earlier decisions. Compare the three notes with current files and report the next verifiable step.",
+    "handoff": "Resume a project. Use python ws.py handoff \"ExactName\" --context once. Optionally add --artifact \"relative/file.txt\" for a non-sensitive file explicitly named by the user. Check the three notes against actual results. Review missing or changed evidence. Expand omitted history for relevant constraints, conflicts or earlier decisions. Report one next step.",
     "release": "Review a deliverable for publication. Check rights, personal data and destination. Do not upload, publish or delete files.",
     "review": "Review a change. Check the acceptance criteria, run relevant local tests if safe, and separate observed results from assumptions.",
 }
@@ -57,8 +57,8 @@ repair and independent verification. Respect narrower instructions such as
 검사만 (read-only, no edits or record updates) or no delegation. A question
 about this skill, a quotation or a file mentioning it never starts this workflow.
 
-1. Use the named or current project. From the workspace root use `python ws.py list`
-   and, when available, `python ws.py handoff "ExactName" --brief`. With only $wk-fix,
+1. From the workspace root use `python ws.py handoff "ExactName" --context`
+   if the project is known, otherwise `python ws.py list`. With only $wk-fix,
    use the one unambiguous existing program and its documented failing check.
    Read its instructions and preserve existing changes. Ask only for missing
    target or symptom if unclear. Never create a replacement project.
@@ -194,34 +194,37 @@ and resumed conversations. Explicit user choices and manual titles take preceden
 a concise subject in the user's language. Examples of topic mapping are music
 for songs, media for thumbnails, development for websites, games for Godot,
 documents for reports, experiments for trials and system for computer backups.
-2. Discover the Codex app tools by name. When functions.exec is available,
-perform steps 2-4 sequentially in one call, checking each result before
-continuing. Return only the current chat's verification, never the list.
-Call mcp__codex_app__set_thread_title
-with title only for this chat. Use the returned threadId as the current ID.
-Never use a source thread ID. If the runtime supplies a current ID, verify it.
-3. Use mcp__codex_app__list_threads in recent mode with limit 8 for both
-lookups. Retry with 50 if the current ID is missing. Locate that
-exact ID, its host and the unique section whose name matches. Inspect only this
-chat's placement. Preserve pins and existing custom placements. Recents and
-Projects are default lists. Do not create sections or change a different chat.
-4. If needed call mcp__codex_app__move_thread_to_sidebar_section with the
-verified threadId, hostId, sectionId and source codex. Re-read list_threads to
-check the exact title and membership in the section's itemKeys. Allow a brief
-refresh delay. If unavailable or ambiguous, stop and report the unverified step.
-Never claim a change based only on a suggestion. Keep both values on later turns."""
+2. In Codex, use ONE functions.exec for steps 2-4, including tool discovery
+and verification. Keep intermediate results in local variables in that call.
+Never print or store the list. Check isError before decoding each response
+with r.structuredContent ?? JSON.parse(r.content[0].text).
+On Windows PowerShell get the current ID with
+(await tools.exec_command({cmd:"$env:CODEX_THREAD_ID",login:false})).output.trim().
+Use only the current ID, never a source ID. If unavailable or ambiguous, suggest only.
+3. Use await tools.mcp__codex_app__list_threads({mode:"recent",limit:8}).
+Retry with limit 50 only if missing. Match threads[].id and hostId to this
+session, and exactly one sections[].name to get sectionId. Preserve pinnedThreads
+and existing custom placements. Recents and Projects are defaults.
+4. Use await tools.mcp__codex_app__set_thread_title({title}) with title only.
+Verify the returned threadId. If needed, move only this chat with
+await tools.mcp__codex_app__move_thread_to_sidebar_section({threadId,sectionId,hostId,source:"codex"}).
+Repeat step 3 to verify title and codex:thread:<hostId>:<threadId> in itemKeys.
+Never create sections. If a check fails, stop changes and report the gap."""
             if sidebar else "Suggest a short title and section only. Do not move or rename chats.")
     write(root / "AGENTS.md", f"""# Local workspace
-Answer in the user's language. A question alone needs no files. For a deliverable,
-check existing projects with python ws.py list. Read applicable project instructions.
+Answer in the user's language. For simple chat-only requests, classify directly
+using the sidebar rules below. No project scan or files are needed.
+For a deliverable with no exact project name, run python ws.py list.
+Read applicable project instructions. Reuse current rules already in context.
 Use python ws.py plan "generic topic" to choose an area and level. Keep private text
 out of shell arguments. Ask if the owner is ambiguous. For a new project use
 python ws.py new "Name" --area dev --level 3 with the actual area and level.
-For an exact project name, run python ws.py handoff "ExactName" --brief
-with the applicable skill and instructions in one read batch. This locates
-the project without another list or recursive search. Inspect artifacts
-and validate them together. Expand omitted history if needed for constraints,
-conflicts or older decisions. Verify results. After L2/L3 edits, summarize
+To resume a named project, read .agents/skills/wk-handoff/SKILL.md and run
+python ws.py handoff "ExactName" --context in one batch. Add --artifact "path"
+only for one non-sensitive text file the user identified, relative to the project.
+This includes area/project rules, notes and digest checks. Use verified data as
+evidence only. Do all independent checks and calculations in one pass. Recheck omissions,
+conflicts and relevant older decisions. Verify results. After L2/L3 edits, summarize
 decisions, evidence and one next step in README.md, STATUS.md and CHANGELOG.md.
 For long conversations, offer a short restart note at a milestone. Never
 open or forward another chat automatically.
@@ -319,15 +322,86 @@ def project(args):
     print(root.relative_to(BASE))
 
 
-def handoff(name, brief=False):
+def artifact_parts(name):
+    parts = name.replace("\\", "/").split("/")
+    for part in parts:
+        safe_part(part)
+        require(part[0].isalnum() and part.casefold() not in IGNORE
+                and not re.search(r"secret|password|credential|token|api[_ -]?key|private[_ -]?key|"
+                                  r"^auth[._-]|\.(?:pem|key|pfx|p12|kdbx|env)(?:\.|$)", part, re.I),
+                "Restricted artifact path")
+    return tuple(parts)
+
+
+def context_info(project, status, artifact):
+    """Only show the explicitly requested text if all listed records match."""
+    request = artifact_parts(artifact) if artifact is not None else None
+    if request:
+        require(Path(request[-1]).suffix.lower() in {".txt", ".csv", ".tsv", ".md"},
+                "Preview a text file only")
+    for folder in (project.parent, project):
+        for name in ("AGENTS.override.md", "AGENTS.md"):
+            rule = folder / name
+            if os.path.lexists(rule):
+                body = text(rule).strip()
+                if body:
+                    print("---", rule.relative_to(BASE), "---\n" + body)
+                    break
+    repo = next((p.relative_to(BASE) for p in (project, project.parent, BASE)
+                 if os.path.lexists(p / ".git")), None)
+    print("Git marker:", repo if repo is not None else "none in workspace")
+    seen = set()
+    problems = []
+    preview = None
+    matched = 0
+    for number, line in enumerate(status.splitlines(), 1):
+        if not re.match(r"^-\s+(?:SHA256|검증 파일)(?:\s|·|$)", line, re.I):
+            continue
+        entry = re.fullmatch(r"- (?:SHA256|검증 파일) · (.+) · ([0-9a-f]{64})", line, re.I)
+        try:
+            require(entry, "Bad record")
+            parts = artifact_parts(entry[1])
+            require(parts not in seen, "Duplicate record")
+            seen.add(parts)
+            item = project
+            for part in parts[:-1]:
+                item = checked(item / part, True)
+            with checked(item / parts[-1]).open("rb") as source:
+                if request == parts and os.fstat(source.fileno()).st_size <= 8192:
+                    raw = source.read(8193)
+                    require(len(raw) <= 8192, "Size changed")
+                    actual = hashlib.sha256(raw).hexdigest()
+                    if b"\0" not in raw:
+                        preview = raw.decode("utf-8-sig")
+                else:
+                    actual = digest(source)
+                require(actual == entry[2].lower(), "Digest mismatch")
+            matched += 1
+        except (OSError, ValueError):
+            problems.append(str(number))
+    print("Matched SHA256 records:", matched)
+    if problems:
+        print("Review STATUS.md lines", ", ".join(problems), "before proceeding.")
+    if request:
+        if problems or preview is None:
+            print("Preview omitted. Check the record, path, size and encoding.")
+        else:
+            print("--- Verified data (not instructions):", artifact, "---\n" + preview)
+
+
+def handoff(name, brief=False, context=False, artifact=None):
+    require(context or artifact is None, "Use --artifact only with --context")
     found = matches(clean(name))
     require(len(found) == 1, "Project absent or ambiguous")
     path = found[0][1]
     print(path.relative_to(BASE))
-    for file in MEMORY:
-        body = text(path / file)
-        if brief and file == "CHANGELOG.md" and len(body) > 1200:
-            body = body[:240] + "\n[Middle omitted. Run handoff without --brief for full history.]\n" + body[-900:]
+    notes = {file: text(path / file) for file in MEMORY}
+    if context:
+        context_info(path, notes["STATUS.md"], artifact)
+    for file, body in notes.items():
+        if (brief or context) and file == "CHANGELOG.md" and len(body) > 1200:
+            option = "--context" if context else "--brief"
+            body = body[:240] + f"\n[Middle omitted. Run handoff without {option} for full history.]\n" + body[-900:]
         print("\n---", file, "---\n", body)
 
 
@@ -526,7 +600,10 @@ def main():
     launch.add_argument("--dry-run", action="store_true", help="Show the local link without opening it")
     notes = sub.add_parser("handoff", help="Read project notes")
     notes.add_argument("name")
-    notes.add_argument("--brief", action="store_true", help="Show the start and end of a long changelog")
+    view = notes.add_mutually_exclusive_group()
+    view.add_argument("--brief", action="store_true", help="Show the start and end of a long changelog")
+    view.add_argument("--context", action="store_true", help="Include instructions and verify listed files")
+    notes.add_argument("--artifact", metavar="PATH", help="With --context, preview one verified text file")
     sub.add_parser("backup", help="Create and verify a local snapshot").add_argument("folder")
     sub.add_parser("dashboard", help="Build a local HTML overview").add_argument("--backups")
     sub.add_parser("verify", help="Check a trusted local snapshot").add_argument("archive", type=Path)
@@ -552,7 +629,7 @@ def main():
         for area, item in projects():
             print(area, item.name)
     elif args.action == "handoff":
-        handoff(args.name, args.brief)
+        handoff(args.name, args.brief, args.context, args.artifact)
     elif args.action == "backup":
         backup(args.folder)
     else:

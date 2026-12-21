@@ -11,7 +11,7 @@ cd "../MyWorkspace"
 python ws.py plan "Build a portfolio website"
 python ws.py new Portfolio --area dev --level 3
 python ws.py list
-python ws.py handoff Portfolio --brief
+python ws.py handoff Portfolio --context
 python ws.py backup "../Backups"
 python ws.py dashboard --backups "../Backups"
 ```
@@ -28,7 +28,9 @@ The skill requests a read-only engineering diagnosis, a minimal local fix in the
 
 The default instructions favor focused reads and reuse of verified results for unchanged inputs. Required tests and independent reviews still apply. At a milestone in a long chat, use the project notes to resume in a new chat. The kit does not change application settings or enforce a token budget.
 
-The `--brief` option keeps the full README and STATUS. For a changelog longer than 1,200 characters it shows the first 240 and last 900 characters with an omission notice. Omit the option for full history or when earlier decisions matter.
+Version 1.3.0 handles simple questions without a project search. Use `handoff Portfolio --context` for area and project instructions, a Git marker check, project notes and verification of registered files. Both `--context` and the notes-only `--brief` keep README and STATUS intact. For a changelog longer than 1,200 characters they show the first 240 and last 900 with an omission notice. Omit the options for full history.
+
+To include one non-sensitive file, record a line like `- SHA256 · output/items.csv · HASH` in the project's STATUS.md. Replace HASH with the reviewed file's 64-digit SHA-256 hex digest. Run `python ws.py handoff Portfolio --context --artifact output/items.csv`. The path is relative to the project. Only a regular UTF-8 txt, csv, tsv or md file up to 8,192 bytes can be shown, and all records must match. If a check fails, review the original before updating any record. A digest does not establish trust or filter personal content.
 
 Use level 0 for planning, 1 for an empty project, 2 for production and 3 for software. Keep the goal, progress and next step in README.md, CHANGELOG.md and STATUS.md. Update the State: line for the dashboard. Run `python ws.py new --help` to list area options.
 

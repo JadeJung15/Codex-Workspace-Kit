@@ -41,18 +41,21 @@ Codex가 없어도 모든 터미널 명령을 사용할 수 있습니다. 앱을
 
 ## 일상에서 쓰는 명령
 
-1.2.0부터 Codex는 기본적으로 필요한 부분부터 읽고, 같은 작업에서 이미 확인한 자료를 중복 조회하지 않도록 안내받습니다. 자료가 달라지거나 재검사를 요청하면 다시 확인합니다. `$wk-fix`의 독립 검토는 유지됩니다. 실제 사용량은 대화와 도구 호출에 따라 달라집니다.
+**1.3.0부터** 간단한 질문은 프로젝트를 검색하지 않고 바로 분류합니다. 프로젝트를 이어갈 때는 지침과 인계 기록, 파일 검증 결과를 한 번에 확인합니다. 자료가 바뀌었거나 재검증을 요청하면 다시 검사합니다. `$wk-fix`의 독립 검토는 유지됩니다. 실제 토큰 사용량은 작업과 도구 호출에 따라 달라집니다.
 
 | 하고 싶은 일 | 작업 공간에서 실행할 명령 |
 |---|---|
 | 분류와 제목만 미리 보기 | `python ws.py plan "신곡 가사 작업"` |
 | 제작용 프로젝트 만들기 | `python ws.py new Melody --area music --level 2` |
 | 기존 프로젝트 찾기 | `python ws.py list` |
-| 인계 요약으로 작업 재개하기 | `python ws.py handoff Portfolio --brief` |
+| 프로젝트 지침과 인계 기록, 등록 파일 확인하기 | `python ws.py handoff Portfolio --context` |
+| 인계 문서만 요약해서 보기 | `python ws.py handoff Portfolio --brief` |
 | 변경 이력 전체 확인하기 | `python ws.py handoff Portfolio` |
 | 새 백업 만들고 검증하기 | `python ws.py backup "../MyBackups"` |
 | 최신 백업을 포함한 현황 보기 | `python ws.py dashboard --backups "../MyBackups"` |
 | 백업 검증 또는 복구 방법 보기 | `python ws.py verify --help` 또는 `python ws.py restore --help` |
+
+새 채팅에서 “Portfolio 프로젝트의 인계 기록을 확인하고 다음 작업을 이어 주세요”라고 요청하세요. [가이드 9단계](docs/guide.md)에서 직접 지정한 작은 텍스트 파일을 인계 기록과 함께 확인하는 방법을 설명합니다.
 
 ## 작업 공간의 구성
 
