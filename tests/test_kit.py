@@ -52,7 +52,7 @@ class Kit(unittest.TestCase):
         self.assertEqual(len([line for line in rules.splitlines() if line.startswith("- ")]), 7)
         for root in (self.ws, alt):
             skills = {p.parent.name for p in (root / ".agents/skills").glob("*/SKILL.md")}
-            self.assertEqual(skills, {"wk-route", "wk-handoff", "wk-review", "wk-release", "wk-fix"})
+            self.assertEqual(skills, {"wk-route", "wk-handoff", "wk-review", "wk-release", "wk-fix", "wk-update"})
         roles = list((alt / ".codex/agents").glob("*.toml"))
         self.assertEqual(len(roles), 5)
         if sys.version_info >= (3,11):
@@ -66,7 +66,7 @@ class Kit(unittest.TestCase):
         original = {f: (self.ws/f).read_bytes() for f in files}
         self.assertTrue(all(original.values()))
         self.call("dashboard")
-        self.assertIn("Skills<b>5</b>", (self.ws/".dashboard.html").read_text("utf-8"))
+        self.assertIn("Skills<b>6</b>", (self.ws/".dashboard.html").read_text("utf-8"))
         self.call("backup", self.tmp/"copies")
         archive, = (self.tmp/"copies").glob("*.zip")
         self.call("restore", archive, self.tmp/"restored")
@@ -279,6 +279,88 @@ class Kit(unittest.TestCase):
             self.assertRegex(self.call("restore",path,self.tmp/"blocked",fail=True),
                              "Unsafe file name|Invalid archive entry")
             self.assertFalse((self.tmp/"blocked").exists())
+
+    def driver(self):
+        path = self.ws/".agents/skills/wk-update/scripts/update.py"
+        spec = importlib.util.spec_from_file_location("chat_update", path)
+        driver = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(driver)
+        self.assertEqual(driver.ROOT, self.ws.resolve())
+        return driver
+
+    def test_link_skill_and_protect_existing(self):
+        skill = self.ws/".agents/skills/wk-update"
+        saved = self.tmp/"saved"
+        before = self.tree()
+        skill.rename(saved)
+        self.call_installer("link-skill", self.ws)
+        self.assertEqual(self.tree(), before)
+        self.assertIn("already linked", self.call_installer("link-skill", self.ws))
+        (skill/"SKILL.md").write_bytes(b"local")
+        edited = self.tree()
+        self.call_installer("link-skill", self.ws, fail=True)
+        self.assertEqual(self.tree(), edited)
+        self.assertFalse(self.history().exists())
+
+    def test_chat_uses_one_commit_and_verifies_blobs(self):
+        import base64
+        d = self.driver()
+        code = (self.ws/"ws.py").read_bytes()
+        head, tree = "1"*40, "2"*40
+        sha = hashlib.sha1(f"blob {len(code)}\0".encode()+code, usedforsecurity=False).hexdigest()
+        entries = [{"path": name, "mode": "100644", "type": "blob", "size": len(code), "sha": sha}
+                   for name in d.NEEDED]
+        blob = {"sha": sha, "size": len(code), "encoding": "base64",
+                "content": base64.b64encode(code).decode()}
+        reply = {"/commits/stable": {"sha": head, "commit": {"tree": {"sha": tree}}},
+                 "/git/trees/"+tree: {"sha": tree, "truncated": False, "tree": entries},
+                 "/git/blobs/"+sha: blob}
+        before = self.tree()
+        with patch.object(d,"get",side_effect=reply.__getitem__), patch.object(Path,"cwd",return_value=d.ROOT), \
+                patch.object(d.subprocess,"run",side_effect=AssertionError("unexpected updater")):
+            d.update(check=True)
+            d.update()
+            blob["content"] = base64.b64encode(b"X"+code[1:]).decode()
+            with self.assertRaisesRegex(ValueError,"does not match"):
+                d.update()
+            entries[0]["mode"] = "120000"
+            with self.assertRaisesRegex(ValueError,"Invalid release"):
+                d.update()
+            reply["/commits/stable"]["sha"] = "../other"
+            with self.assertRaisesRegex(ValueError,"Invalid Git"):
+                d.update()
+        self.assertEqual(self.tree(), before)
+        self.assertFalse(self.history().exists())
+
+    def test_chat_refuses_downgrade_and_offline_error(self):
+        d = self.driver()
+        before = self.tree()
+        with patch.object(Path,"cwd",return_value=d.ROOT), \
+                patch.object(d,"release",return_value=("pinned",{"kit.py":None})), \
+                patch.object(d,"fetch",return_value=b'VERSION = "0.0.1"\n'):
+            with self.assertRaisesRegex(ValueError,"downgrade"):
+                d.update()
+        with patch.object(Path,"cwd",return_value=d.ROOT), \
+                patch.object(d,"get",side_effect=TimeoutError("offline")):
+            with self.assertRaises(TimeoutError):
+                d.update()
+        self.assertEqual(self.tree(),before)
+        self.assertFalse(self.history().exists())
+
+    def test_chat_rejects_redirect_and_wrong_directory(self):
+        d = self.driver()
+        before = self.tree()
+        with patch.object(d.http.client,"HTTPSConnection") as https:
+            with patch.object(Path,"cwd",return_value=self.tmp):
+                with self.assertRaisesRegex(ValueError,"root"):
+                    d.update()
+            https.assert_not_called()
+            https.return_value.getresponse.return_value.status = 302
+            with self.assertRaisesRegex(ValueError,"HTTP 302"):
+                d.release()
+            https.assert_called_once_with("api.github.com",timeout=20)
+            https.return_value.close.assert_called_once()
+        self.assertEqual(self.tree(),before)
 
     def test_update_guards_and_repeat(self):
         before = self.tree()

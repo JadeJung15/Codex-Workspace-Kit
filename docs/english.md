@@ -16,7 +16,7 @@ python ws.py backup "../Backups"
 python ws.py dashboard --backups "../Backups"
 ```
 
-Open the printed HTML path locally. Open the installed directory in Codex to use its instructions, five skills and five optional role profiles. The kit does not require Codex for its local commands. Use `--sidebar` with init only if you want instructions for title and section assignment. Matching sections and supported app tools are required. Default behavior suggests titles only.
+Open the printed HTML path locally. Open the installed directory in Codex to use its instructions, six skills and five optional role profiles. The kit does not require Codex for its local commands. Use `--sidebar` with init only if you want instructions for title and section assignment. Matching sections and supported app tools are required. Default behavior suggests titles only.
 
 ## Fix a bug in Codex
 
@@ -42,7 +42,17 @@ On Windows, run `python ws.py open` in the installed folder to request that Code
 
 ## Update an existing workspace
 
-Version 1.4.0 supports official releases 1.0.0 through 1.0.3, 1.1.0, 1.2.0 and 1.3.0. Save your work and pause editors and sync tools. Extract the latest ZIP outside your workspace. Review the release, open PowerShell beside the new kit.py and replace the example path with the folder containing your existing ws.py.
+Open the installed kit root in Codex, save your work and start a fresh chat. Ask **Update the kit** or **업데이트해줘**. The `wk-update` skill checks the public stable release, backs up before changes, and attempts rollback on error. Ask **Check the kit version only** for a read-only version check.
+
+For versions through 1.4.0, send this once before starting a new chat. No manual download or terminal input is required.
+
+> Link only the kit update skill in this workspace. Verify kit.py from stable in public GitHub repository 1505137205 and use link-skill. Keep the installed version for now.
+
+This trusts the public repository publisher to run code on your machine. The updater uses anonymous HTTPS requests to the GitHub API, checks Git blob IDs against one commit and sends no project files. It requires network access and permission to write beside the workspace. Codex may prompt for approval. Keep the backup and review the result if recovery cannot finish.
+
+### Offline option using an extracted release
+
+Version 1.5.0 supports official releases 1.0.0 through 1.0.3, 1.1.0, 1.2.0, 1.3.0 and 1.4.0. Save your work and pause editors and sync tools. Extract the latest ZIP outside your workspace. Review the release, open PowerShell beside the new kit.py and replace the example path with the folder containing your existing ws.py.
 
 ```powershell
 python kit.py update "../MyWorkspace"

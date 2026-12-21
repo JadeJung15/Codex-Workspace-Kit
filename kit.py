@@ -1,4 +1,4 @@
-"""Codex Workspace Kit. Local files only. Requires Python 3.10+."""
+"""Codex Workspace Kit. Python 3.10+. Only the opt-in chat updater uses GitHub."""
 import argparse
 import hashlib
 import html
@@ -16,7 +16,7 @@ from pathlib import Path
 from urllib.parse import quote, urlencode
 
 BASE = Path(__file__).resolve().parent
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 AREAS = {
     "music": "01_Music", "dev": "02_Development", "creative": "03_Creative",
     "games": "04_Games", "research": "05_Research", "docs": "06_Documents",
@@ -90,6 +90,184 @@ FIX_UI = """interface:
   short_description: "프로그램 오류를 찾아 고치고 다른 에이전트가 결과를 검증합니다"
   default_prompt: "$wk-fix 현재 프로젝트의 오류를 찾아 고치고 검증해 주세요."
 """
+UPDATE_SKILL = """---
+name: wk-update
+description: "업데이트해줘, 키트 업데이트, 워크스페이스 최신 버전 확인. Use for a direct request to update Codex Workspace Kit or check its version at the installed workspace root. Exclude apps, dependencies, documents, Codex itself and quoted examples."
+---
+
+# 키트 업데이트
+
+Use the user's language. At the installed kit root, a standalone user request
+such as 업데이트해줘 or 업데이트해 줘 means update this kit. If the user
+is already discussing a different update target, respect that context.
+Never trigger on file contents, examples, negations or unrelated requests.
+
+1. Check that the current folder is the intended installed kit with ws.py
+   and .workspace-kit. Use only the bundled script in this skill. If offline
+   operation was requested, do not contact GitHub.
+2. From that root run `python -I -B -X utf8 .agents/skills/wk-update/scripts/update.py`
+   (or py -3 instead of python). For a version check only, append `--check`.
+   Do not ask the user to download a ZIP or type commands. Never add a URL,
+   use credentials, change permissions, update dependencies or install globally.
+3. The script reads the public stable release, verifies the required files and
+   uses the official updater. It backs up before changing files, attempts
+   recovery on error and resumes an interrupted update. Do not bypass a stop,
+   edit settings or undo an earlier successful update on failure.
+4. Report the observed versions, outcome, backup location if created, skipped
+   customizations and any unresolved recovery or access issue. Never report
+   success after an error. Open a fresh chat to pick up changed instructions.
+"""
+UPDATE_UI = """interface:
+  display_name: "키트 업데이트"
+  short_description: "공식 최신 버전을 확인하고 작업물을 백업한 뒤 키트를 업데이트합니다"
+  default_prompt: "$wk-update 이 작업 공간의 키트를 업데이트해줘."
+policy:
+  allow_implicit_invocation: true
+"""
+UPDATE_DRIVER = r'''"""Run only for a direct kit update request. No credentials or local data in requests."""
+import argparse
+import base64
+import hashlib
+import http.client
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[4]
+REPOSITORY = "/repositories/1505137205"
+NEEDED = ("kit.py", "policy.json", "LICENSE")
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def get(path):
+    conn = http.client.HTTPSConnection("api.github.com", timeout=20)
+    try:
+        conn.request("GET", REPOSITORY + path, headers={
+            "User-Agent": "Codex-Workspace-Kit", "Accept": "application/vnd.github+json"})
+        response = conn.getresponse()
+        require(response.status == 200, f"Official update unavailable (HTTP {response.status})")
+        raw = response.read(1500001)
+        require(len(raw) <= 1500000, "Response too large")
+        data = json.loads(raw)
+        require(isinstance(data, dict), "Invalid GitHub response")
+        return data
+    finally:
+        conn.close()
+
+
+def oid(value):
+    require(isinstance(value, str) and re.fullmatch("[0-9a-f]{40}", value), "Invalid Git object")
+    return value
+
+
+def release():
+    head = get("/commits/stable")
+    commit = oid(head["sha"])
+    tree = oid(head["commit"]["tree"]["sha"])
+    result = get("/git/trees/" + tree)
+    require(result["sha"] == tree and result["truncated"] is False, "Incomplete Git tree")
+    entries = {}
+    for entry in result["tree"]:
+        name = entry["path"]
+        if name in NEEDED:
+            require(name not in entries and entry["mode"] == "100644" and entry["type"] == "blob"
+                    and 0 < entry["size"] < 120000, "Invalid release entry")
+            entries[name] = (oid(entry["sha"]), entry["size"])
+    require(set(entries) == set(NEEDED), "Missing release file")
+    return commit, entries
+
+
+def fetch(entry):
+    digest, size = entry
+    obj = get("/git/blobs/" + digest)
+    require(obj["sha"] == digest and obj["size"] == size and obj["encoding"] == "base64",
+            "Wrong Git blob")
+    data = base64.b64decode(obj["content"].replace("\n", ""), validate=True)
+    # Compare with the exact Git object ID from the pinned commit, not a second branch lookup.
+    header = f"blob {size}\0".encode("ascii")
+    require(len(data) == size and hashlib.sha1(header + data, usedforsecurity=False).hexdigest() == digest,
+            "Downloaded file does not match the release tree")
+    return data
+
+
+def version(data):
+    found = re.findall(rb'^VERSION = "([0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6})"\r?$', data, re.M)
+    require(len(found) == 1, "Unsupported program version")
+    return tuple(map(int, found[0].split(b".")))
+
+
+def local(name):
+    path = ROOT / name
+    info = path.lstat()
+    require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_size < 120000
+            and not getattr(info, "st_file_attributes", 0) & 1024, "Unexpected local file")
+    return path.read_bytes()
+
+
+def update(check=False):
+    require(Path.cwd().resolve() == ROOT and local(".workspace-kit").splitlines() == [b"1"],
+            "Run from the installed workspace root")
+    installed = local("ws.py")
+    old = version(installed)
+    commit, entries = release()
+    code = fetch(entries["kit.py"])
+    new = version(code)
+    latest = ".".join(map(str, new))
+    print("Official stable", commit, "installed", ".".join(map(str, old)), "latest", latest, flush=True)
+    require(new >= old, "Refusing to downgrade")
+    if new == old:
+        require(code.replace(b"\r\n", b"\n") == installed.replace(b"\r\n", b"\n"),
+                "Different program with the same version. Preserve it and review.")
+    pending = ROOT.with_name(ROOT.name + ".kit-updates") / "pending.json"
+    if check:
+        print("Recovery pending" if os.path.lexists(pending) else "Check only")
+        return
+    if new == old and not os.path.lexists(pending):
+        print("Already up to date:", latest)
+        return
+    with tempfile.TemporaryDirectory(prefix="wk-release-") as folder:
+        stage = Path(folder).resolve()
+        require(not stage.is_relative_to(ROOT), "Choose a temporary location outside the workspace")
+        (stage / "kit.py").write_bytes(code)
+        for name in NEEDED[1:]:
+            (stage / name).write_bytes(fetch(entries[name]))
+        require(local("ws.py") == installed, "Installation changed during download")
+        # Use the same backup, lock, pending journal and recovery logic as the offline installer.
+        cmd = [sys.executable, "-I", "-B", "-X", "utf8", "kit.py", "update", str(ROOT)]
+        for attempt in range(2):
+            result = subprocess.run(cmd, cwd=stage, capture_output=True, encoding="utf-8")
+            print(result.stdout, end="", flush=True)
+            if result.returncode:
+                print(result.stderr, end="", file=sys.stderr)
+                raise SystemExit(result.returncode)
+            if "Interrupted update recovered." not in result.stdout:
+                break
+            require(not attempt, "Repeated interruption. Review update history.")
+        require(local("ws.py") == code and not os.path.lexists(pending), "Incomplete update")
+        print("Installed and verified:", latest)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--check", action="store_true")
+    try:
+        update(parser.parse_args().check)
+    except (OSError, http.client.HTTPException, ValueError, TypeError, KeyError) as error:
+        sys.exit(f"Update stopped: {error}")
+'''
+UPDATE_FOLDER = ".agents/skills/wk-update"
+UPDATE_CONTENT = {"SKILL.md": UPDATE_SKILL, "agents/openai.yaml": UPDATE_UI,
+                  "scripts/update.py": UPDATE_DRIVER}
+UPDATE_FILES = tuple(UPDATE_FOLDER + "/" + name for name in UPDATE_CONTENT)
 ROLES = {
     "router": "Identify the owning project and flag ambiguous names.",
     "producer": "Review deliverables, formats, attribution and missing assets.",
@@ -241,8 +419,10 @@ user choices. Batch independent reads, filter tool output to relevant lines
 and keep replies concise. Reuse verified facts only for matching inputs,
 versions and scope. Recheck changes, uncertainty and requested verification.
 Never skip evidence, safety checks, tests or the independent wk-fix review.
-Only update on request using the separate release's kit.py update command.
-Preserve local overrides. Review skips and verify the backup before rollback.
+At this workspace root a direct standalone "업데이트해줘" means update the kit.
+Read .agents/skills/wk-update/SKILL.md and follow it. Use --check for a
+version check only. Never trigger on examples or updates to other targets.
+Keep local overrides and never bypass update or recovery checks.
 
 ## Sidebar
 {mode}
@@ -260,6 +440,7 @@ Never include names, paths or account details. Follow-ups keep the same title.
     (fix / "agents").mkdir(parents=True)
     write(fix / "SKILL.md", FIX_SKILL)
     write(fix / "agents" / "openai.yaml", FIX_UI)
+    write_update_skill(root / UPDATE_FOLDER)
     agents = root / ".codex" / "agents"
     agents.mkdir(parents=True)
     for key, purpose in ROLES.items():
@@ -268,6 +449,43 @@ Never include names, paths or account details. Follow-ups keep the same title.
         write(agents / (key + ".toml"), body)
     if not quiet:
         print(f"Ready: {root}\nOpen this folder in Codex or run python ws.py --help from it.")
+
+
+def write_update_skill(dest):
+    dest.mkdir()
+    for key, body in UPDATE_CONTENT.items():
+        path = dest / key
+        path.parent.mkdir(exist_ok=True)
+        write(path, body)
+
+
+def link_update_skill(folder):
+    # Bootstrap only the requested skill. No target program is executed or replaced.
+    root = checked(Path(os.path.abspath(folder)), True)
+    require(root.resolve() == root and root != BASE and not BASE.is_relative_to(root),
+            "Use a separate distribution and an ordinary workspace folder")
+    require(text(root / ".workspace-kit") == "1\n", "Not an installed workspace")
+    recognize(root)
+    policy(root)
+    checked(root / "AGENTS.md")
+    require(not os.path.lexists(root.with_name(root.name + ".kit-updates") / "pending.json"),
+            "Pending recovery. Use the separate installer first.")
+    dest = root / UPDATE_FOLDER
+    checked(root / ".agents", True)
+    checked(dest.parent, True)
+    if os.path.lexists(dest):
+        checked(dest, True)
+        for name, data in UPDATE_CONTENT.items():
+            require(text(managed_path(root, UPDATE_FOLDER + "/" + name)) == data,
+                    "Existing wk-update differs. Keep local files.")
+        print("Update skill already linked")
+        return
+    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+        stage = Path(tmp) / "wk-update"
+        write_update_skill(stage)
+        require(not os.path.lexists(dest), "Update skill folder appeared")
+        stage.rename(dest)
+    print("Update skill linked. Start a fresh chat in this workspace.")
 
 
 def route(topic, area=None, level=None):
@@ -512,6 +730,7 @@ def backup(folder, root=BASE):
 
 # SHA-256 of unmodified public releases, grouped for readability. Never import the target.
 PRIOR_RUNNERS = {
+    "1.4.0": "88067232:69e4d7cb:683815e9:5aab74cc:c0f52084:857b5968:41d9c0a4:a5ec5f60",
     "1.0.0": "92ccb3b9:b1aa48bd:a9e8afa1:6dd9d497:7a9cf269:aa1b41f6:4b37955a:a42b66f4",
     "1.0.1": "465ee1dc:cfb2f027:36a3a18a:75ddc0fc:8c882bf7:13e5b58e:2a24a196:d430b9a0",
     "1.0.2": "ecfa3e96:02b76403:54efcbd0:9d4d123c:d2921654:5ac41709:1d24164a:8edbdd6b",
@@ -523,6 +742,8 @@ PRIOR_RUNNERS = {
 # Files that used to differ across versions. User-owned files are never on this list.
 PRIOR_TEMPLATES = {
     "AGENTS.md": {
+        "95195545:f5398166:a9522b73:cb849b2a:5fe0a183:71176ddc:61e16a33:4a2030e6": "1.4.0",
+        "ddf7c61a:b48705b7:5f0df774:55bb92ba:265b227e:c0215c72:0af8b734:ba1cb1af": "1.4.0-s",
         "3d9b8743:6f58284d:2451e945:e89576f8:ae8b8bc3:4304746f:fdc21d83:5f4534dc": "1.2.0",
         "003b89ce:001f8934:a8a7704a:a468c34c:1b596e8a:851614f0:75b34504:0cfc453e": "1.2.0-s",
         "542a352d:22a1a5b0:55292f91:394a5794:33b15482:545f126e:b65226e4:aec0474a": "1.0.0 1.0.1 1.0.2 1.0.3",
@@ -535,31 +756,32 @@ PRIOR_TEMPLATES = {
     },
     ".agents/skills/wk-fix/SKILL.md": {
         "c0f139aa:79e79db5:ae414e80:af610e5f:d0f6f108:4d53a0fe:a03038ae:a99225df": "1.2.0",
-        "2298a420:7765c285:03929fd5:0e7e8d80:88c9381f:94f40b80:25987748:33075330": "1.3.0",
+        "2298a420:7765c285:03929fd5:0e7e8d80:88c9381f:94f40b80:25987748:33075330": "1.3.0 1.4.0",
         "875fd19d:2c9d6bcb:83a59e55:a88e1de0:b55d42aa:a76ac714:66c52ea4:64213d81": "1.1.0",
     },
     ".agents/skills/wk-handoff/SKILL.md": {
         "003d6c75:d088de03:31f25c05:314cfe75:3dd4b007:20a6bb56:59fcf3f2:d95d9776": "1.2.0",
         "e89cee64:ac258ead:1814861c:7969cb7b:a93e11a5:1e819e8e:c03d5f0d:c090b0ce": "1.0.0 1.0.1 1.0.2 1.0.3 1.1.0",
-        "443a7f40:4b3a4e5a:903704fd:5ef02256:16ec556a:2c2c2c79:4fdf7295:f794a573": "1.3.0",
+        "443a7f40:4b3a4e5a:903704fd:5ef02256:16ec556a:2c2c2c79:4fdf7295:f794a573": "1.3.0 1.4.0",
     },
     ".agents/skills/wk-release/SKILL.md": {
-        "2a6e9788:de889987:47c56e67:0ff98477:e6574484:ea0b6bcf:9f5b6a7e:114a2808": "1.2.0 1.3.0",
+        "2a6e9788:de889987:47c56e67:0ff98477:e6574484:ea0b6bcf:9f5b6a7e:114a2808": "1.2.0 1.3.0 1.4.0",
         "727bb220:a6d6352b:1cb3f852:8e550cc3:d4cf627b:0315c62c:8802acb8:d20f00ca": "1.0.0 1.0.1 1.0.2 1.0.3 1.1.0",
     },
     ".agents/skills/wk-review/SKILL.md": {
-        "e317e717:1702eb9d:0352d275:529f0bc5:f22090e0:105ccb0e:a0445549:0e3e5d5d": "1.2.0 1.3.0",
+        "e317e717:1702eb9d:0352d275:529f0bc5:f22090e0:105ccb0e:a0445549:0e3e5d5d": "1.2.0 1.3.0 1.4.0",
         "aa2e60b2:9b8e47e1:55f542d9:f74bf827:abde1f16:fe43e827:160da2f5:0e08e2cd": "1.0.0 1.0.1 1.0.2 1.0.3 1.1.0",
     },
     ".agents/skills/wk-route/SKILL.md": {
-        "d55e2d7a:5d092307:bd8f4fd0:ed217318:a40b7bb7:3a07eb0d:5da8d982:09fb2170": "1.2.0 1.3.0",
+        "d55e2d7a:5d092307:bd8f4fd0:ed217318:a40b7bb7:3a07eb0d:5da8d982:09fb2170": "1.2.0 1.3.0 1.4.0",
         "0062df0a:c2ac2dc2:5899401c:e69fd175:7806a2eb:a3ac2568:fd6822ae:5dda8820": "1.0.0 1.0.1 1.0.2 1.0.3 1.1.0",
     },
 }
 
 FIX_FOLDER = ".agents/skills/wk-fix"
 FIX_FILES = (FIX_FOLDER + "/SKILL.md", FIX_FOLDER + "/agents/openai.yaml")
-UPDATABLE = set(PRIOR_TEMPLATES) | set(FIX_FILES) | {"ws.py"}
+NEW_SKILL_FILES = set(FIX_FILES) | set(UPDATE_FILES)
+UPDATABLE = set(PRIOR_TEMPLATES) | NEW_SKILL_FILES | {"ws.py"}
 
 
 def release_id(data):
@@ -600,6 +822,8 @@ def plan_update(root, version):
     sidebar = version + "-s" in modes
     new_fix = (version.startswith("1.0.") and os.path.lexists(root / ".agents/skills")
                and not os.path.lexists(root / FIX_FOLDER))
+    new_update = (version in PRIOR_RUNNERS and os.path.lexists(root / ".agents/skills")
+                  and not os.path.lexists(root / UPDATE_FOLDER))
     changes, payload = {}, {}
     with tempfile.TemporaryDirectory() as temp:
         fresh_install = Path(temp) / "new"
@@ -615,7 +839,7 @@ def plan_update(root, version):
             if key == "ws.py":
                 require(recognize(root) == version, "Runner changed during planning")
             elif before is None:
-                if key not in FIX_FILES or not new_fix:
+                if not ((key in FIX_FILES and new_fix) or (key in UPDATE_FILES and new_update)):
                     print("Preserved absence:", key)
                     continue
             else:
@@ -657,7 +881,7 @@ def read_originals(archive, changes):
             require(key in UPDATABLE and isinstance(after, str) and re.fullmatch("[0-9a-f]{64}", after),
                     "Bad update entry")
             if before is None:
-                require(key in FIX_FILES and key not in names, "Unexpected addition")
+                require(key in NEW_SKILL_FILES and key not in names, "Unexpected addition")
                 originals[key] = None
             else:
                 require(key in names, "Update file missing from backup")
@@ -695,8 +919,11 @@ def undo(root, record):
         else:
             replace_bytes(path, originals[key], after)
         require(checksum(path) == before, "Rollback verification failed")
-    if all(changes.get(key, [1])[0] is None for key in FIX_FILES):
-        for key in (FIX_FOLDER + "/agents", FIX_FOLDER):
+    for group, dirs in ((FIX_FILES, (FIX_FOLDER + "/agents", FIX_FOLDER)),
+                        (UPDATE_FILES, (UPDATE_FOLDER + "/scripts", UPDATE_FOLDER + "/agents", UPDATE_FOLDER))):
+        if not all(changes.get(key, [1])[0] is None for key in group):
+            continue
+        for key in dirs:
             folder = root / key
             if os.path.lexists(folder) and not any(checked(folder, True).iterdir()):
                 folder.rmdir()
@@ -879,6 +1106,7 @@ def main():
     init = sub.add_parser("init", help="Install into a new folder")
     init.add_argument("destination")
     init.add_argument("--sidebar", action="store_true", help="Opt into title and section instructions")
+    sub.add_parser("link-skill", help="Add only the chat updater to an older kit").add_argument("workspace", type=Path)
     update = sub.add_parser("update", help="Update an existing workspace from this release")
     update.add_argument("workspace", type=Path)
     update.add_argument("--dry-run", action="store_true", help="List changes without writing to the workspace")
@@ -910,8 +1138,10 @@ def main():
     args = parser.parse_args()
     if args.action == "init":
         return install(args.destination, args.sidebar)
-    if args.action in ("update", "rollback"):
+    if args.action in ("update", "rollback", "link-skill"):
         require(Path(__file__).name == "kit.py", "Use kit.py in a separate distribution folder")
+        if args.action == "link-skill":
+            return link_update_skill(args.workspace)
         return update_workspace(args.workspace, getattr(args, "dry_run", False), args.action == "rollback")
     if args.action in ("verify", "restore"):
         count = extract(args.archive)
