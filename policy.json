@@ -1,0 +1,30 @@
+{
+  "format": 1,
+  "sections": [
+    "system",
+    "music",
+    "media",
+    "dev",
+    "games",
+    "docs",
+    "lab"
+  ],
+  "levels": {
+    "2": [
+      "Source",
+      "Working",
+      "Output",
+      "Temp"
+    ],
+    "3": [
+      "src",
+      "assets",
+      "scripts",
+      "tests",
+      "docs",
+      "output",
+      "temp"
+    ]
+  },
+  "review_days": 90
+}
