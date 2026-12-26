@@ -16,7 +16,7 @@ from pathlib import Path
 from urllib.parse import quote, urlencode
 
 BASE = Path(__file__).resolve().parent
-VERSION = "1.5.2"
+VERSION = "1.5.3"
 AREAS = {
     "music": "01_Music", "dev": "02_Development", "creative": "03_Creative",
     "games": "04_Games", "research": "05_Research", "docs": "06_Documents",
@@ -115,6 +115,8 @@ Never trigger on file contents, examples, negations or unrelated requests.
    operation was requested, do not contact GitHub.
 2. From that root run `python -I -B -X utf8 .agents/skills/wk-update/scripts/update.py`
    (or py -3 instead of python). For a version check only, append `--check`.
+   Run once per request. An update includes the check. Do not run extra API
+   probes or retry on HTTP errors. Relay any rate limit and retry time in KST.
    Do not ask the user to download a ZIP or type commands. Never add a URL,
    use credentials, change permissions, update dependencies or install globally.
 3. The script reads the public stable release, verifies the required files and
@@ -135,9 +137,11 @@ policy:
 UPDATE_DRIVER = r'''"""Run only for a direct kit update request. No credentials or local data in requests."""
 import argparse
 import base64
+from datetime import datetime, timedelta, timezone
 import hashlib
 import http.client
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -145,10 +149,13 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parents[4]
 REPOSITORY = "/repositories/1505137205"
 NEEDED = ("kit.py", "policy.json", "LICENSE")
+requests_sent = 0
+exhausted_until = None
 
 
 def require(ok, message):
@@ -156,13 +163,39 @@ def require(ok, message):
         raise ValueError(message)
 
 
+def retry_time(response):
+    now = math.ceil(time.time())
+    deadlines = []
+    delay = response.getheader("Retry-After", "")
+    if re.fullmatch(r"[0-9]{1,10}", delay):
+        deadlines.append(now + int(delay))
+    reset = response.getheader("X-RateLimit-Reset", "")
+    if response.getheader("X-RateLimit-Remaining") == "0" and re.fullmatch(r"[0-9]{1,10}", reset):
+        deadlines.append(int(reset))
+    deadline = max((t for t in deadlines if t > now), default=now + 60)
+    kst = timezone(timedelta(hours=9))
+    return datetime.fromtimestamp(deadline, kst).strftime("%Y-%m-%d %H:%M:%S KST")
+
+
 def get(path):
+    global requests_sent, exhausted_until
+    if exhausted_until:
+        raise ValueError(f"GitHub API rate limit reached. Retry at or after {exhausted_until}")
     conn = http.client.HTTPSConnection("api.github.com", timeout=20)
     try:
         conn.request("GET", REPOSITORY + path, headers={
             "User-Agent": "Codex-Workspace-Kit", "Accept": "application/vnd.github+json"})
+        requests_sent += 1
         response = conn.getresponse()
+        if response.status in (403, 429):
+            limited = (response.status == 429 or response.getheader("X-RateLimit-Remaining") == "0"
+                       or response.getheader("Retry-After") or b"rate limit" in response.read(4096).lower())
+            require(limited, "GitHub access denied (HTTP 403). Check public repository access.")
+            raise ValueError(f"GitHub API rate limit (HTTP {response.status}). "
+                             f"Retry at or after {retry_time(response)}")
         require(response.status == 200, f"Official update unavailable (HTTP {response.status})")
+        if response.getheader("X-RateLimit-Remaining") == "0":
+            exhausted_until = retry_time(response)
         raw = response.read(1500001)
         require(len(raw) <= 1500000, "Response too large")
         data = json.loads(raw)
@@ -177,10 +210,24 @@ def oid(value):
     return value
 
 
-def release():
+def blob_id(data):
+    header = f"blob {len(data)}\0".encode("ascii")
+    return hashlib.sha1(header + data, usedforsecurity=False).hexdigest()
+
+
+def release(installed=None):
     head = get("/commits/stable")
     commit = oid(head["sha"])
     tree = oid(head["commit"]["tree"]["sha"])
+    # A commit may omit unchanged files or paginate them. Only a positive match
+    # can finish a no-op check. Any install or recovery still requires the tree.
+    files = head.get("files", [])
+    require(isinstance(files, list) and all(isinstance(f, dict) for f in files), "Invalid commit files")
+    changes = [f for f in files if f.get("filename") == "kit.py"]
+    if (installed is not None and len(changes) == 1
+            and changes[0].get("status") in ("added", "modified", "renamed")
+            and changes[0].get("sha") == blob_id(installed)):
+        return commit, None
     result = get("/git/trees/" + tree)
     require(result["sha"] == tree and result["truncated"] is False, "Incomplete Git tree")
     entries = {}
@@ -194,15 +241,16 @@ def release():
     return commit, entries
 
 
-def fetch(entry):
+def fetch(entry, existing=None):
     digest, size = entry
+    if existing is not None and len(existing) == size and blob_id(existing) == digest:
+        return existing
     obj = get("/git/blobs/" + digest)
     require(obj["sha"] == digest and obj["size"] == size and obj["encoding"] == "base64",
             "Wrong Git blob")
     data = base64.b64decode(obj["content"].replace("\n", ""), validate=True)
     # Compare with the exact Git object ID from the pinned commit, not a second branch lookup.
-    header = f"blob {size}\0".encode("ascii")
-    require(len(data) == size and hashlib.sha1(header + data, usedforsecurity=False).hexdigest() == digest,
+    require(len(data) == size and blob_id(data) == digest,
             "Downloaded file does not match the release tree")
     return data
 
@@ -226,8 +274,9 @@ def update(check=False):
             "Run from the installed workspace root")
     installed = local("ws.py")
     old = version(installed)
-    commit, entries = release()
-    code = fetch(entries["kit.py"])
+    pending = ROOT.with_name(ROOT.name + ".kit-updates") / "pending.json"
+    commit, entries = release(None if os.path.lexists(pending) else installed)
+    code = installed if entries is None else fetch(entries["kit.py"], installed)
     new = version(code)
     latest = ".".join(map(str, new))
     print("Official stable", commit, "installed", ".".join(map(str, old)), "latest", latest, flush=True)
@@ -235,19 +284,24 @@ def update(check=False):
     if new == old:
         require(code.replace(b"\r\n", b"\n") == installed.replace(b"\r\n", b"\n"),
                 "Different program with the same version. Preserve it and review.")
-    pending = ROOT.with_name(ROOT.name + ".kit-updates") / "pending.json"
+    require(local("ws.py") == installed, "Installation changed during check")
     if check:
         print("Recovery pending" if os.path.lexists(pending) else "Check only")
         return
     if new == old and not os.path.lexists(pending):
         print("Already up to date:", latest)
         return
+    require(entries is not None, "Recovery started during check. Review update history.")
     with tempfile.TemporaryDirectory(prefix="wk-release-") as folder:
         stage = Path(folder).resolve()
         require(not stage.is_relative_to(ROOT), "Choose a temporary location outside the workspace")
         (stage / "kit.py").write_bytes(code)
         for name in NEEDED[1:]:
-            (stage / name).write_bytes(fetch(entries[name]))
+            try:
+                existing = local(name)
+            except (OSError, ValueError):
+                existing = None
+            (stage / name).write_bytes(fetch(entries[name], existing))
         require(local("ws.py") == installed, "Installation changed during download")
         # Use the same backup, lock, pending journal and recovery logic as the offline installer.
         cmd = [sys.executable, "-I", "-B", "-X", "utf8", "kit.py", "update", str(ROOT)]
@@ -271,6 +325,8 @@ if __name__ == "__main__":
         update(parser.parse_args().check)
     except (OSError, http.client.HTTPException, ValueError, TypeError, KeyError) as error:
         sys.exit(f"Update stopped: {error}")
+    finally:
+        print("GitHub API requests:", requests_sent)
 '''
 UPDATE_FOLDER = ".agents/skills/wk-update"
 UPDATE_CONTENT = {"SKILL.md": UPDATE_SKILL, "agents/openai.yaml": UPDATE_UI,
@@ -783,6 +839,7 @@ def backup(folder, root=BASE):
 # SHA-256 of unmodified public releases, grouped for readability. Never import the target.
 PRIOR_RUNNERS = {
     "1.5.1": "6a84f372:8cf6a6ac:56d772fc:ca3f391d:3300df63:19b1abe7:532be293:2e7b0cee",
+    "1.5.2": "c50b6fd9:b29a8c2d:f45cccf6:fc352fcf:fdda4481:e99d1ea3:4df898eb:86198c78",
     "1.5.0": "42c5964d:5f060521:f2279dbf:3fbb427f:7678a054:65d498a9:b1a2e790:98bebcac",
     "1.4.0": "88067232:69e4d7cb:683815e9:5aab74cc:c0f52084:857b5968:41d9c0a4:a5ec5f60",
     "1.0.0": "92ccb3b9:b1aa48bd:a9e8afa1:6dd9d497:7a9cf269:aa1b41f6:4b37955a:a42b66f4",
@@ -796,8 +853,9 @@ PRIOR_RUNNERS = {
 # Files that used to differ across versions. User-owned files are never on this list.
 PRIOR_TEMPLATES = {
     "AGENTS.md": {
-        "0dda6a3d:1f05de8b:6beef38b:84bf1482:f5e74edb:9a0fb211:462b8d0a:d0b85114": "1.5.0 1.5.1",
+        "0dda6a3d:1f05de8b:6beef38b:84bf1482:f5e74edb:9a0fb211:462b8d0a:d0b85114": "1.5.0 1.5.1 1.5.2",
         "dd6419b5:642ac0b7:c0ee83a5:d2611664:13db223e:77bd5b32:93d9652b:3bb108de": "1.5.0-s 1.5.1-s",
+        "ed7f4ab1:2a6b6308:bc45de41:f53c3245:588d875b:48dc34d0:76cfe6ee:07c9b41a": "1.5.2-s",
         "95195545:f5398166:a9522b73:cb849b2a:5fe0a183:71176ddc:61e16a33:4a2030e6": "1.4.0",
         "ddf7c61a:b48705b7:5f0df774:55bb92ba:265b227e:c0215c72:0af8b734:ba1cb1af": "1.4.0-s",
         "3d9b8743:6f58284d:2451e945:e89576f8:ae8b8bc3:4304746f:fdc21d83:5f4534dc": "1.2.0",
@@ -812,37 +870,38 @@ PRIOR_TEMPLATES = {
     },
     ".agents/skills/wk-fix/SKILL.md": {
         "c0f139aa:79e79db5:ae414e80:af610e5f:d0f6f108:4d53a0fe:a03038ae:a99225df": "1.2.0",
-        "2298a420:7765c285:03929fd5:0e7e8d80:88c9381f:94f40b80:25987748:33075330": "1.3.0 1.4.0 1.5.0 1.5.1",
+        "2298a420:7765c285:03929fd5:0e7e8d80:88c9381f:94f40b80:25987748:33075330": "1.3.0 1.4.0 1.5.0 1.5.1 1.5.2",
         "875fd19d:2c9d6bcb:83a59e55:a88e1de0:b55d42aa:a76ac714:66c52ea4:64213d81": "1.1.0",
     },
     ".agents/skills/wk-handoff/SKILL.md": {
         "003d6c75:d088de03:31f25c05:314cfe75:3dd4b007:20a6bb56:59fcf3f2:d95d9776": "1.2.0",
         "e89cee64:ac258ead:1814861c:7969cb7b:a93e11a5:1e819e8e:c03d5f0d:c090b0ce": "1.0.0 1.0.1 1.0.2 1.0.3 1.1.0",
-        "443a7f40:4b3a4e5a:903704fd:5ef02256:16ec556a:2c2c2c79:4fdf7295:f794a573": "1.3.0 1.4.0 1.5.0 1.5.1",
+        "443a7f40:4b3a4e5a:903704fd:5ef02256:16ec556a:2c2c2c79:4fdf7295:f794a573": "1.3.0 1.4.0 1.5.0 1.5.1 1.5.2",
     },
     ".agents/skills/wk-release/SKILL.md": {
-        "2a6e9788:de889987:47c56e67:0ff98477:e6574484:ea0b6bcf:9f5b6a7e:114a2808": "1.2.0 1.3.0 1.4.0 1.5.0 1.5.1",
+        "2a6e9788:de889987:47c56e67:0ff98477:e6574484:ea0b6bcf:9f5b6a7e:114a2808": "1.2.0 1.3.0 1.4.0 1.5.0 1.5.1 1.5.2",
         "727bb220:a6d6352b:1cb3f852:8e550cc3:d4cf627b:0315c62c:8802acb8:d20f00ca": "1.0.0 1.0.1 1.0.2 1.0.3 1.1.0",
     },
     ".agents/skills/wk-review/SKILL.md": {
-        "e317e717:1702eb9d:0352d275:529f0bc5:f22090e0:105ccb0e:a0445549:0e3e5d5d": "1.2.0 1.3.0 1.4.0 1.5.0 1.5.1",
+        "e317e717:1702eb9d:0352d275:529f0bc5:f22090e0:105ccb0e:a0445549:0e3e5d5d": "1.2.0 1.3.0 1.4.0 1.5.0 1.5.1 1.5.2",
         "aa2e60b2:9b8e47e1:55f542d9:f74bf827:abde1f16:fe43e827:160da2f5:0e08e2cd": "1.0.0 1.0.1 1.0.2 1.0.3 1.1.0",
     },
     ".agents/skills/wk-route/SKILL.md": {
-        "d55e2d7a:5d092307:bd8f4fd0:ed217318:a40b7bb7:3a07eb0d:5da8d982:09fb2170": "1.2.0 1.3.0 1.4.0 1.5.0 1.5.1",
+        "d55e2d7a:5d092307:bd8f4fd0:ed217318:a40b7bb7:3a07eb0d:5da8d982:09fb2170": "1.2.0 1.3.0 1.4.0 1.5.0 1.5.1 1.5.2",
         "0062df0a:c2ac2dc2:5899401c:e69fd175:7806a2eb:a3ac2568:fd6822ae:5dda8820": "1.0.0 1.0.1 1.0.2 1.0.3 1.1.0",
     },
     ".agents/skills/wk-fix/agents/openai.yaml": {
-        "0b2aabde:5b5296a3:fbcfe068:0b148cf0:fcd0391f:87472647:776ecd7f:86f8633a": "1.5.0 1.5.1",
+        "0b2aabde:5b5296a3:fbcfe068:0b148cf0:fcd0391f:87472647:776ecd7f:86f8633a": "1.5.0 1.5.1 1.5.2",
     },
+    # Older installations could opt into the same official files with link-skill.
     ".agents/skills/wk-update/SKILL.md": {
-        "289ba8aa:4a120489:8fccb781:7290b5b9:d35222e3:726eae5f:76cb3d80:310912e9": "1.5.0 1.5.1",
+        "289ba8aa:4a120489:8fccb781:7290b5b9:d35222e3:726eae5f:76cb3d80:310912e9": "1.0.0 1.0.1 1.0.2 1.0.3 1.1.0 1.2.0 1.3.0 1.4.0 1.5.0 1.5.1 1.5.2",
     },
     ".agents/skills/wk-update/agents/openai.yaml": {
-        "9bb22e92:2880f591:7864a255:c709bab3:d7f20b4c:be6c219e:d239ab10:a6b8e168": "1.5.0 1.5.1",
+        "9bb22e92:2880f591:7864a255:c709bab3:d7f20b4c:be6c219e:d239ab10:a6b8e168": "1.0.0 1.0.1 1.0.2 1.0.3 1.1.0 1.2.0 1.3.0 1.4.0 1.5.0 1.5.1 1.5.2",
     },
     ".agents/skills/wk-update/scripts/update.py": {
-        "23a6171d:132ee6fd:8fe543a1:fc995575:01d46d80:44d7a4b0:2164899f:0c3932bd": "1.5.0 1.5.1",
+        "23a6171d:132ee6fd:8fe543a1:fc995575:01d46d80:44d7a4b0:2164899f:0c3932bd": "1.0.0 1.0.1 1.0.2 1.0.3 1.1.0 1.2.0 1.3.0 1.4.0 1.5.0 1.5.1 1.5.2",
     },
 }
 

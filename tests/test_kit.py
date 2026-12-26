@@ -380,6 +380,104 @@ class Kit(unittest.TestCase):
         self.assertEqual(self.tree(), edited)
         self.assertFalse(self.history().exists())
 
+    def test_current_kit_needs_one_request_unless_recovery_pending(self):
+        d = self.driver()
+        code = (self.ws/"ws.py").read_bytes()
+        sha = hashlib.sha1(f"blob {len(code)}\0".encode()+code, usedforsecurity=False).hexdigest()
+        entry = {"filename":"kit.py", "status":"modified", "sha":sha}
+        head = {"sha":"1"*40, "commit":{"tree":{"sha":"2"*40}}, "files":[entry]}
+        before = self.tree()
+        with patch.object(Path,"cwd",return_value=d.ROOT), \
+                patch.object(d,"get",side_effect=[head, head, head, TimeoutError("tree")]) as get:
+            d.update(check=True)
+            d.update()
+            self.assertEqual([c.args[0] for c in get.call_args_list], ["/commits/stable"]*2)
+            self.assertFalse(self.history().exists())
+            self.history().mkdir()
+            (self.history()/"pending.json").write_bytes(b"pending")
+            with self.assertRaisesRegex(TimeoutError,"tree"):
+                d.update()
+            self.assertEqual(get.call_args.args[0], "/git/trees/"+"2"*40)
+        self.assertEqual(self.tree(), before)
+
+    def test_inconclusive_commit_needs_a_verified_tree(self):
+        d = self.driver()
+        code = (self.ws/"ws.py").read_bytes()
+        sha = hashlib.sha1(f"blob {len(code)}\0".encode()+code, usedforsecurity=False).hexdigest()
+        item = {"filename":"kit.py", "status":"modified", "sha":sha}
+        for changed in [[], [dict(item,status="removed")], [item,item], [dict(item,sha="4"*40)]]:
+            head = {"sha":"1"*40, "commit":{"tree":{"sha":"2"*40}}, "files":changed}
+            result = {"sha":"2"*40, "truncated":False, "tree":[
+                {"path":name, "type":"blob", "mode":"100644", "size":len(code), "sha":sha}
+                for name in d.NEEDED]}
+            with patch.object(Path,"cwd",return_value=d.ROOT), \
+                    patch.object(d,"get",side_effect=[head,result]) as get:
+                d.update()
+                self.assertEqual(get.call_count,2)
+
+    def test_chat_rate_limits_and_access_denied(self):
+        before = self.tree()
+        for status,headers,body,want in [
+                (403,{"X-RateLimit-Remaining":"0","X-RateLimit-Reset":"1700000120"},b"",
+                 "2023-11-15 07:15:20 KST"),
+                (429,{"Retry-After":"30"},b"","2023-11-15 07:13:50 KST"),
+                (403,{"Retry-After":"180","X-RateLimit-Remaining":"0","X-RateLimit-Reset":"1700000120"},
+                 b"","2023-11-15 07:16:20 KST"),
+                (403,{},b"secondary rate limit","2023-11-15 07:14:20 KST"),
+                (429,{"Retry-After":"bad"},b"","2023-11-15 07:14:20 KST"),
+                (403,{"X-RateLimit-Remaining":"12"},b"private message","access denied")]:
+            d = self.driver()
+            with self.subTest(status=status,headers=headers), patch.object(Path,"cwd",return_value=d.ROOT), \
+                    patch("time.time",return_value=1700000000), \
+                    patch.object(d.http.client,"HTTPSConnection") as https:
+                response = https.return_value.getresponse.return_value
+                response.status = status
+                response.getheader.side_effect = headers.get
+                response.read.return_value = body
+                with self.assertRaisesRegex(ValueError,want) as error:
+                    d.update()
+                self.assertIn("HTTP "+str(status),str(error.exception))
+                self.assertNotIn("private message",str(error.exception))
+                self.assertEqual("rate limit" in str(error.exception),want!="access denied")
+                https.return_value.request.assert_called_once()
+                https.return_value.close.assert_called_once()
+        self.assertEqual(before,self.tree())
+        self.assertFalse(self.history().exists())
+
+    def test_chat_last_request_can_finish_but_never_overruns(self):
+        before = self.tree()
+        for matched in [True,False]:
+            d = self.driver()
+            code = (self.ws/"ws.py").read_bytes()
+            item = {"filename":"kit.py", "status":"modified", "sha":d.blob_id(code)}
+            head = {"sha":"1"*40, "commit":{"tree":{"sha":"2"*40}}, "files":[item] if matched else []}
+            with patch.object(Path,"cwd",return_value=d.ROOT), patch.object(d.http.client,"HTTPSConnection") as https:
+                response = https.return_value.getresponse.return_value
+                response.status = 200
+                response.read.return_value = json.dumps(head).encode()
+                response.getheader.side_effect = {"X-RateLimit-Remaining":"0"}.get
+                if matched:
+                    d.update()
+                else:
+                    with self.assertRaisesRegex(ValueError,"rate limit reached"):
+                        d.update()
+                self.assertEqual(d.requests_sent,1)
+                https.return_value.request.assert_called_once()
+        self.assertEqual(before,self.tree())
+        self.assertFalse(self.history().exists())
+
+    def test_chat_reuses_only_exact_local_files(self):
+        import base64
+        d = self.driver()
+        data = (self.ws/"policy.json").read_bytes()
+        sha = d.blob_id(data)
+        blob = {"sha":sha, "size":len(data), "encoding":"base64", "content":base64.b64encode(data).decode()}
+        with patch.object(d,"get",return_value=blob) as get:
+            self.assertEqual(d.fetch((sha,len(data)),data),data)
+            get.assert_not_called()
+            self.assertEqual(d.fetch((sha,len(data)),b"!"+data[1:]),data)
+            get.assert_called_once_with("/git/blobs/"+sha)
+
     def test_chat_uses_one_commit_and_verifies_blobs(self):
         import base64
         d = self.driver()
@@ -398,9 +496,13 @@ class Kit(unittest.TestCase):
                 patch.object(d.subprocess,"run",side_effect=AssertionError("unexpected updater")):
             d.update(check=True)
             d.update()
+            (self.ws/"ws.py").write_bytes(code+b"# edited\n")
+            with self.assertRaisesRegex(ValueError,"same version"):
+                d.update()
             blob["content"] = base64.b64encode(b"X"+code[1:]).decode()
             with self.assertRaisesRegex(ValueError,"does not match"):
                 d.update()
+            (self.ws/"ws.py").write_bytes(code)
             entries[0]["mode"] = "120000"
             with self.assertRaisesRegex(ValueError,"Invalid release"):
                 d.update()
