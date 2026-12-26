@@ -113,11 +113,11 @@ Codex가 없어도 모든 터미널 명령을 사용할 수 있습니다. 앱을
 
 ## 자체 검사
 
-PR을 열거나 다시 열 때, 변경 커밋을 푸시할 때, 초안을 검토 가능 상태로 전환할 때 GitHub Actions의 **Kit CI**가 자동으로 실행됩니다. PR의 **Checks**에서 결과와 실패한 단계를 확인하세요. 관리자를 포함한 모든 기여자는 PR에 최신 `stable`을 반영하고 필수 검사 5개를 모두 통과해야 병합할 수 있습니다.
+PR을 열거나 다시 열 때, 변경 커밋을 푸시할 때, 초안을 검토 가능 상태로 전환할 때 GitHub Actions의 **Kit CI**가 자동으로 실행됩니다. PR의 **Checks**에서 결과와 실패한 단계를 확인하세요. 관리자를 포함한 모든 기여자는 PR에 최신 `stable`을 반영하고 모든 필수 검사를 통과해야 병합할 수 있습니다.
 
 - Windows에서 Python 3.10, 3.12, 3.14로 전체 단위 테스트를 실행합니다.
 - Windows에서 Git 이력의 공식 버전별로 일반 설치와 사이드바 설치를 만들고 업데이트, 백업 복원, 롤백과 오류 복구를 검증합니다. 이 검사는 전체 이력이 있는 저장소에서 `python -I -B -X utf8 tests/verify_upgrades.py`로 실행합니다.
-- Linux에서 `node tests/verify_sidebar.cjs`로 사이드바 동작을 모의 검사하고 `python -I -B -X utf8 tests/verify_discovery.py`로 Codex CLI의 스킬과 역할 인식을 확인합니다. 임시 프로필을 사용하며 실제 채팅을 만들지 않습니다.
+- Linux에서 사이드바와 CLI를 별도 작업으로 검사합니다. `node tests/verify_sidebar.cjs`로 사이드바 동작을 모의 검사하고 `python -I -B -X utf8 tests/verify_discovery.py`로 Codex CLI의 스킬과 역할 인식을 확인합니다. 임시 프로필을 사용하며 실제 채팅을 만들지 않습니다.
 
 CI는 게시나 배포를 실행하지 않습니다. 실제 데스크톱에서 공식 버전으로 온라인 갱신하는 검사는 배포 후 별도로 진행합니다.
 
