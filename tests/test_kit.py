@@ -118,6 +118,31 @@ class Kit(unittest.TestCase):
         self.assertIn("L3 |", self.call("plan", "앱 설명서 제작", "--area", "dev"))
         self.assertIn("L0 |", self.call("plan", "앱 설명서 작성은 어떻게 하나요"))
 
+    def test_software_deliverable_takes_precedence_over_media_topic(self):
+        for topic in ("이미지 편집 앱 개발", "음악 추천 앱 개발", "음악 추천 앱을 개발해 줘",
+                      "영상 편집 프로그램을 만들어 주세요",
+                      "음악 검색 웹사이트 구축", "build a music app", "image editor app development"):
+            with self.subTest(topic=topic):
+                self.assertIn("L3 | 💻 개발 | dev | 02_Development", self.call("plan", topic))
+        self.call("new", "Player", "--topic", "음악 추천 앱 개발")
+        folder = self.ws / "02_Development/Player"
+        self.assertTrue((folder / "src").is_dir())
+        self.assertTrue((folder / "AGENTS.md").is_file())
+
+    def test_media_and_document_deliverables_keep_their_own_routes(self):
+        for topic, expected in [
+            ("음악 추천 앱 썸네일 제작", "L2 | 🎬 영상·이미지 | creative"),
+            ("이미지 편집 앱 개발 포스터", "L2 | 🎬 영상·이미지 | creative"),
+            ("음악 앱용 신곡 작곡", "L2 | 🎵 음악 제작 | music"),
+            ("음악 추천 앱 설명서 작성", "L2 | 📄 문서·분석 | docs"),
+            ("음악 게임 앱 개발", "L3 | 🎮 게임 | games"),
+            ("음악 추천 앱 개발은 어떻게 하나요?", "L0 |"),
+        ]:
+            with self.subTest(topic=topic):
+                self.assertIn(expected, self.call("plan", topic))
+        self.assertIn("L1 | 🎵 음악 제작 | music", self.call(
+            "plan", "음악 추천 앱 개발", "--area", "music", "--level", 1))
+
     def test_levels_and_handoff(self):
         self.call("new","Zero","--level",0,fail=True)
         self.call("new","One","--level",1,"--area","dev")
@@ -235,6 +260,12 @@ class Kit(unittest.TestCase):
         (self.ws/"01_Music/Atlas").mkdir()
         self.call("handoff","Atlas",fail=True)
 
+    def test_new_rejects_names_that_would_never_be_backed_up(self):
+        for name in ("id_rsa", "ID_ED25519"):
+            with self.subTest(name=name):
+                self.call("new", name, "--area", "dev", "--level", 1, fail=True)
+                self.assertFalse((self.ws / "02_Development" / name).exists())
+
     def test_snapshot(self):
         folder = self.tmp/"backup"
         self.call("new","Collection","--area","music","--level",2)
@@ -258,6 +289,44 @@ class Kit(unittest.TestCase):
             self.assertFalse((restored/file).exists())
         self.call("dashboard","--backups",folder)
         self.assertIn("entries verified",(self.ws/".dashboard.html").read_text("utf-8"))
+
+    def test_restore_projects_named_like_excluded_directories(self):
+        cases = [("02_Development", "dev", "Temp", 3, "src/main.py"),
+                 ("01_Music", "music", "99_Temp", 2, "Source/score.txt"),
+                 ("06_Documents", "docs", "NoDe_MoDuLeS", 1, "notes.txt"),
+                 ("00_Inbox", "inbox", "Temp2", 2, "Output/report.txt")]
+        for area, owner, name, level, filename in cases:
+            self.call("new", name, "--area", owner, "--level", level)
+            project = self.ws / area / name
+            (project / filename).write_bytes(name.encode())
+            for excluded in ("Temp", "99_Temp", "node_modules", ".git", "02_Development/Temp"):
+                folder = project / excluded
+                folder.mkdir(exist_ok=True, parents=True)
+                (folder / "excluded.txt").write_bytes(b"scratch")
+            for excluded in (".env", "id_rsa", "example.key"):
+                (project / excluded).write_bytes(b"fixture")
+        (self.ws / "99_Temp/excluded.txt").write_bytes(b"scratch")
+        (self.ws / "02_Development/id_rsa").write_bytes(b"fixture")
+        for ignored in ("id_ed25519", ".git", ".ssh", ".venv", "__pycache__"):
+            folder = self.ws / "02_Development" / ignored
+            folder.mkdir()
+            (folder / "excluded.txt").write_bytes(b"fixture")
+        self.call("backup", self.tmp / "copies")
+        archive, = (self.tmp / "copies").glob("*.zip")
+        self.call("verify", archive)
+        restored = self.tmp / "restored"
+        self.call("restore", archive, restored)
+        for area, _, name, level, filename in cases:
+            with self.subTest(name=name):
+                rel = Path(area) / name
+                self.assertTrue((restored / rel / filename).is_file(), name)
+                self.assertEqual((restored / rel / filename).read_bytes(), name.encode())
+                if level >= 2:
+                    for note in ("README.md", "STATUS.md", "CHANGELOG.md"):
+                        self.assertEqual((restored / rel / note).read_bytes(),
+                                         (self.ws / rel / note).read_bytes())
+        for excluded in ("excluded.txt", ".env", "id_rsa", "example.key"):
+            self.assertEqual(list(restored.rglob(excluded)), [])
 
     def test_escaping(self):
         self.call("new","Notes","--area","docs","--level",2)
