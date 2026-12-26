@@ -1,0 +1,72 @@
+name: Kit CI
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kit-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: Windows / Python ${{ matrix.python }}
+    runs-on: windows-2025
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.10', '3.12', '3.14']
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Run the complete Python suite
+        run: |
+          if (-not (Test-Path -LiteralPath tests/test_kit.py -PathType Leaf)) { throw 'Missing kit tests' }
+          python -I -B -X utf8 -m unittest discover -s tests -p "test_*.py" -v
+
+  upgrades:
+    name: Windows / upgrades and recovery
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Test historical releases, backups, rollback and interrupted updates
+        run: python -I -B -X utf8 tests/verify_upgrades.py
+
+  integration:
+    name: Sidebar and CLI discovery
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Check default mode and sidebar scenarios
+        run: node tests/verify_sidebar.cjs
+      - name: Install the pinned CLI in temporary storage
+        run: |
+          npm install --prefix "$RUNNER_TEMP/cli" --no-save --no-audit --no-fund --ignore-scripts @openai/codex@0.174.0
+          echo "$RUNNER_TEMP/cli/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Check trusted and untrusted skill discovery without a login
+        run: python -I -B -X utf8 tests/verify_discovery.py
