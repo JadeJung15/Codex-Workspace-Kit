@@ -7,6 +7,12 @@ on:
 permissions:
   contents: read
 
+# Match the bytes from git show and the source ZIP on Windows.
+env:
+  GIT_CONFIG_COUNT: '1'
+  GIT_CONFIG_KEY_0: core.autocrlf
+  GIT_CONFIG_VALUE_0: 'false'
+
 concurrency:
   group: kit-pr-${{ github.event.pull_request.number }}
   cancel-in-progress: true
@@ -28,6 +34,9 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - name: Run the complete Python suite
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: |
           if (-not (Test-Path -LiteralPath tests/test_kit.py -PathType Leaf)) { throw 'Missing kit tests' }
           python -I -B -X utf8 -m unittest discover -s tests -p "test_*.py" -v
@@ -45,7 +54,12 @@ jobs:
         with:
           python-version: '3.12'
       - name: Test historical releases, backups, rollback and interrupted updates
-        run: python -I -B -X utf8 tests/verify_upgrades.py
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: |
+          git ls-files --eol -- LICENSE kit.py policy.json
+          python -I -B -X utf8 tests/verify_upgrades.py
 
   integration:
     name: Sidebar and CLI discovery
