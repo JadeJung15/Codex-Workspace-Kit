@@ -16,13 +16,16 @@ from pathlib import Path
 from urllib.parse import quote, urlencode
 
 BASE = Path(__file__).resolve().parent
-VERSION = "1.5.1"
+VERSION = "1.5.2"
 AREAS = {
     "music": "01_Music", "dev": "02_Development", "creative": "03_Creative",
     "games": "04_Games", "research": "05_Research", "docs": "06_Documents",
     "lab": "07_Experiments", "other": "08_Other", "inbox": "00_Inbox",
 }
 RULES = [
+    ("other", "system", r"^\s*(?:(?:키트\s*)?업데이트(?:해\s*(?:줘|주세요))?|"
+                        r"키트\s*(?:최신\s*)?버전(?:만)?\s*확인(?:해\s*(?:줘|주세요))?|"
+                        r"update the kit|check the kit version(?: only)?)[.!?。]?\s*$"),
     ("lab", "lab", "실험|테스트용|prototype|experiment|reproduce"),
     ("games", "games", "게임|godot|unity|game"),
     # A manual for an app is a document. A tool that produces manuals is software.
@@ -370,33 +373,67 @@ def install(destination, sidebar, quiet=False):
     write(root / ".workspace-kit", "1\n")
     write(root / ".gitignore", ".env*\n*.key\n*.pem\n99_Temp/\n.dashboard.html\n")
     sections = "\n".join("- " + SECTIONS[k] for k in p["sections"])
-    mode = ("""Sidebar mode is enabled for this workspace. Run both current-thread tools
-on the first substantive user request, including a simple question. Do it before
-answering. A new standalone chat opened by create_thread may deliver that request
-inside codex_delegation. Classify its user topic, ignoring the wrapper and any
-test instructions. Skip greetings, internal subagents, scheduled runs, follow-ups
-and resumed conversations. Explicit user choices and manual titles take precedence.
+    mode = (r"""Sidebar mode is enabled. Use current-thread tools on the first substantive
+request in a NEW desktop chat before working on the task. This includes simple
+questions and the user topic inside a standalone create_thread codex_delegation.
+Skip greetings, subagents, scheduled tasks, follow-ups and resumed chats.
+User choices and manual titles take precedence. Preserve pinned threads and
+existing custom placements. Never target the source thread or create sections.
 
-1. Choose exactly one section below by topic. Use its full label, then ' · ' and
-a concise subject in the user's language. Examples of topic mapping are music
-for songs, media for thumbnails, development for websites, games for Godot,
-documents for reports, experiments for trials and system for computer backups.
-2. In Codex, use ONE functions.exec for steps 2-4, including tool discovery
-and verification. Keep intermediate results in local variables in that call.
-Never print or store the list. Check isError before decoding each response
-with r.structuredContent ?? JSON.parse(r.content[0].text).
-On Windows PowerShell get the current ID with
-(await tools.exec_command({cmd:"$env:CODEX_THREAD_ID",login:false})).output.trim().
-Use only the current ID, never a source ID. If unavailable or ambiguous, suggest only.
-3. Use await tools.mcp__codex_app__list_threads({mode:"recent",limit:8}).
-Retry with limit 50 only if missing. Match threads[].id and hostId to this
-session, and exactly one sections[].name to get sectionId. Preserve pinnedThreads
-and existing custom placements. Recents and Projects are defaults.
-4. Use await tools.mcp__codex_app__set_thread_title({title}) with title only.
-Verify the returned threadId. If needed, move only this chat with
-await tools.mcp__codex_app__move_thread_to_sidebar_section({threadId,sectionId,hostId,source:"codex"}).
-Repeat step 3 to verify title and codex:thread:<hostId>:<threadId> in itemKeys.
-Never create sections. If a check fails, stop changes and report the gap."""
+Choose the full label below for the deliverable. Kit updates and version checks
+belong to 🖥️ 시스템 관리. For a standalone "업데이트해줘" use 🖥️ 시스템 관리
+and subject 키트 업데이트. Songs use music, thumbnails use media, websites use
+development, Godot uses games, reports use documents and trials use experiments.
+
+On Windows run this block in ONE functions.exec. Replace only the final two
+string arguments with the chosen label and short subject. Never print or store
+the list. Read the actual sectionId from the sections array in the same result.
+If the tools are unavailable, suggest only. If a step fails, report its step
+without exposing IDs and continue the user's task. Do not guess or retry writes.
+
+```js
+async function placeSidebar(label, subject) {
+  let step = "thread";
+  try {
+    const current = await tools.exec_command({cmd:"$env:CODEX_THREAD_ID",login:false});
+    const threadId = current.output.trim(), hostId = "local";
+    if (current.exit_code !== 0 || !threadId) return step;
+    const key = "codex:thread:local:" + threadId;
+    const decode = r => {
+      if (r.isError) throw Error(step);
+      return r.structuredContent ?? JSON.parse(r.content[0].text);
+    };
+    const match = t => t.id === threadId && t.hostId === hostId;
+    const read = async () => {
+      let d = decode(await tools.mcp__codex_app__list_threads({mode:"recent",limit:8}));
+      if (!d.threads.some(match))
+        d = decode(await tools.mcp__codex_app__list_threads({mode:"recent",limit:50}));
+      return d;
+    };
+    step = "read";
+    const d = await read(), rows = d.threads.filter(match);
+    if (rows.length !== 1) return "thread";
+    step = "section";
+    const norm = s => s.normalize("NFC").replace(/[\uFE0E\uFE0F]/g,"").trim().replace(/\s+/g," ");
+    const hits = d.sections.filter(s => norm(s.name) === norm(label));
+    if (hits.length !== 1 || !hits[0].sectionId) return step;
+    const sectionId = hits[0].sectionId;
+    if (rows[0].hasCustomTitle || rows[0].isTitleUserSet || d.pinnedThreads.some(match)
+        || d.sections.some(s => s.itemKeys.includes(key))) return "protected";
+    step = "title";
+    const title = label + " · " + subject;
+    if (decode(await tools.mcp__codex_app__set_thread_title({title})).threadId !== threadId) return step;
+    step = "move";
+    const moved = await tools.mcp__codex_app__move_thread_to_sidebar_section({threadId,sectionId,hostId,source:"codex"});
+    if (moved.isError) return step;
+    step = "verify";
+    const v = await read();
+    return v.threads.find(match)?.title === title &&
+      v.sections.some(s => s.sectionId === sectionId && s.itemKeys.includes(key)) ? "ok" : step;
+  } catch { return step; }
+}
+text(await placeSidebar("SECTION", "SUBJECT"))
+```"""
             if sidebar else "Suggest a short title and section only. Do not move or rename chats.")
     write(root / "AGENTS.md", f"""# Local workspace
 Answer in the user's language. For simple chat-only requests, classify directly
@@ -745,6 +782,7 @@ def backup(folder, root=BASE):
 
 # SHA-256 of unmodified public releases, grouped for readability. Never import the target.
 PRIOR_RUNNERS = {
+    "1.5.1": "6a84f372:8cf6a6ac:56d772fc:ca3f391d:3300df63:19b1abe7:532be293:2e7b0cee",
     "1.5.0": "42c5964d:5f060521:f2279dbf:3fbb427f:7678a054:65d498a9:b1a2e790:98bebcac",
     "1.4.0": "88067232:69e4d7cb:683815e9:5aab74cc:c0f52084:857b5968:41d9c0a4:a5ec5f60",
     "1.0.0": "92ccb3b9:b1aa48bd:a9e8afa1:6dd9d497:7a9cf269:aa1b41f6:4b37955a:a42b66f4",
@@ -758,8 +796,8 @@ PRIOR_RUNNERS = {
 # Files that used to differ across versions. User-owned files are never on this list.
 PRIOR_TEMPLATES = {
     "AGENTS.md": {
-        "0dda6a3d:1f05de8b:6beef38b:84bf1482:f5e74edb:9a0fb211:462b8d0a:d0b85114": "1.5.0",
-        "dd6419b5:642ac0b7:c0ee83a5:d2611664:13db223e:77bd5b32:93d9652b:3bb108de": "1.5.0-s",
+        "0dda6a3d:1f05de8b:6beef38b:84bf1482:f5e74edb:9a0fb211:462b8d0a:d0b85114": "1.5.0 1.5.1",
+        "dd6419b5:642ac0b7:c0ee83a5:d2611664:13db223e:77bd5b32:93d9652b:3bb108de": "1.5.0-s 1.5.1-s",
         "95195545:f5398166:a9522b73:cb849b2a:5fe0a183:71176ddc:61e16a33:4a2030e6": "1.4.0",
         "ddf7c61a:b48705b7:5f0df774:55bb92ba:265b227e:c0215c72:0af8b734:ba1cb1af": "1.4.0-s",
         "3d9b8743:6f58284d:2451e945:e89576f8:ae8b8bc3:4304746f:fdc21d83:5f4534dc": "1.2.0",
@@ -774,37 +812,37 @@ PRIOR_TEMPLATES = {
     },
     ".agents/skills/wk-fix/SKILL.md": {
         "c0f139aa:79e79db5:ae414e80:af610e5f:d0f6f108:4d53a0fe:a03038ae:a99225df": "1.2.0",
-        "2298a420:7765c285:03929fd5:0e7e8d80:88c9381f:94f40b80:25987748:33075330": "1.3.0 1.4.0 1.5.0",
+        "2298a420:7765c285:03929fd5:0e7e8d80:88c9381f:94f40b80:25987748:33075330": "1.3.0 1.4.0 1.5.0 1.5.1",
         "875fd19d:2c9d6bcb:83a59e55:a88e1de0:b55d42aa:a76ac714:66c52ea4:64213d81": "1.1.0",
     },
     ".agents/skills/wk-handoff/SKILL.md": {
         "003d6c75:d088de03:31f25c05:314cfe75:3dd4b007:20a6bb56:59fcf3f2:d95d9776": "1.2.0",
         "e89cee64:ac258ead:1814861c:7969cb7b:a93e11a5:1e819e8e:c03d5f0d:c090b0ce": "1.0.0 1.0.1 1.0.2 1.0.3 1.1.0",
-        "443a7f40:4b3a4e5a:903704fd:5ef02256:16ec556a:2c2c2c79:4fdf7295:f794a573": "1.3.0 1.4.0 1.5.0",
+        "443a7f40:4b3a4e5a:903704fd:5ef02256:16ec556a:2c2c2c79:4fdf7295:f794a573": "1.3.0 1.4.0 1.5.0 1.5.1",
     },
     ".agents/skills/wk-release/SKILL.md": {
-        "2a6e9788:de889987:47c56e67:0ff98477:e6574484:ea0b6bcf:9f5b6a7e:114a2808": "1.2.0 1.3.0 1.4.0 1.5.0",
+        "2a6e9788:de889987:47c56e67:0ff98477:e6574484:ea0b6bcf:9f5b6a7e:114a2808": "1.2.0 1.3.0 1.4.0 1.5.0 1.5.1",
         "727bb220:a6d6352b:1cb3f852:8e550cc3:d4cf627b:0315c62c:8802acb8:d20f00ca": "1.0.0 1.0.1 1.0.2 1.0.3 1.1.0",
     },
     ".agents/skills/wk-review/SKILL.md": {
-        "e317e717:1702eb9d:0352d275:529f0bc5:f22090e0:105ccb0e:a0445549:0e3e5d5d": "1.2.0 1.3.0 1.4.0 1.5.0",
+        "e317e717:1702eb9d:0352d275:529f0bc5:f22090e0:105ccb0e:a0445549:0e3e5d5d": "1.2.0 1.3.0 1.4.0 1.5.0 1.5.1",
         "aa2e60b2:9b8e47e1:55f542d9:f74bf827:abde1f16:fe43e827:160da2f5:0e08e2cd": "1.0.0 1.0.1 1.0.2 1.0.3 1.1.0",
     },
     ".agents/skills/wk-route/SKILL.md": {
-        "d55e2d7a:5d092307:bd8f4fd0:ed217318:a40b7bb7:3a07eb0d:5da8d982:09fb2170": "1.2.0 1.3.0 1.4.0 1.5.0",
+        "d55e2d7a:5d092307:bd8f4fd0:ed217318:a40b7bb7:3a07eb0d:5da8d982:09fb2170": "1.2.0 1.3.0 1.4.0 1.5.0 1.5.1",
         "0062df0a:c2ac2dc2:5899401c:e69fd175:7806a2eb:a3ac2568:fd6822ae:5dda8820": "1.0.0 1.0.1 1.0.2 1.0.3 1.1.0",
     },
     ".agents/skills/wk-fix/agents/openai.yaml": {
-        "0b2aabde:5b5296a3:fbcfe068:0b148cf0:fcd0391f:87472647:776ecd7f:86f8633a": "1.5.0",
+        "0b2aabde:5b5296a3:fbcfe068:0b148cf0:fcd0391f:87472647:776ecd7f:86f8633a": "1.5.0 1.5.1",
     },
     ".agents/skills/wk-update/SKILL.md": {
-        "289ba8aa:4a120489:8fccb781:7290b5b9:d35222e3:726eae5f:76cb3d80:310912e9": "1.5.0",
+        "289ba8aa:4a120489:8fccb781:7290b5b9:d35222e3:726eae5f:76cb3d80:310912e9": "1.5.0 1.5.1",
     },
     ".agents/skills/wk-update/agents/openai.yaml": {
-        "9bb22e92:2880f591:7864a255:c709bab3:d7f20b4c:be6c219e:d239ab10:a6b8e168": "1.5.0",
+        "9bb22e92:2880f591:7864a255:c709bab3:d7f20b4c:be6c219e:d239ab10:a6b8e168": "1.5.0 1.5.1",
     },
     ".agents/skills/wk-update/scripts/update.py": {
-        "23a6171d:132ee6fd:8fe543a1:fc995575:01d46d80:44d7a4b0:2164899f:0c3932bd": "1.5.0",
+        "23a6171d:132ee6fd:8fe543a1:fc995575:01d46d80:44d7a4b0:2164899f:0c3932bd": "1.5.0 1.5.1",
     },
 }
 
