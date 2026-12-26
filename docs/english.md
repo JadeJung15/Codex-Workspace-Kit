@@ -36,6 +36,8 @@ Use level 0 for planning, 1 for an empty project, 2 for production and 3 for sof
 
 Verify a trusted ZIP with `python ws.py verify "path/to/snapshot.zip"`. Restore with `python ws.py restore "path/to/snapshot.zip" "../Recovered"`. Both installation and restore require a new folder. Backups are unencrypted, selective and limited to 20,000 entries and 2 GiB. Common secrets, build caches, temporary files, logs, ZIPs and Git history are excluded by name. Ordinary files can still contain secrets. Checksums do not authenticate the source. Review backups privately.
 
+Version 1.5.1 includes projects named `Temp`, `99_Temp` or `node_modules` directly under an area. Temporary files and dependencies inside projects are still excluded. The key names `id_rsa` and `id_ed25519` remain excluded and cannot be used for new projects. If an older backup omitted a project, make a fresh backup from the original files and check the restored copy. Both `plan` and `new --topic` now classify “build a music app” as software development at level 3.
+
 Run `python -I -B tests/test_kit.py -v` in the distribution directory to run the local checks. Installation creates no scheduled tasks and sends no data. See the [MIT license](../LICENSE).
 
 On Windows, run `python ws.py open` in the installed folder to request that Codex Desktop open it. Verify the project path in the app. The command sends no chat message and makes no trust changes. The optional `--dry-run` prints a local link containing your folder path. Keep that link private.
@@ -52,7 +54,7 @@ This trusts the public repository publisher to run code on your machine. The upd
 
 ### Offline option using an extracted release
 
-Version 1.5.0 supports official releases 1.0.0 through 1.0.3, 1.1.0, 1.2.0, 1.3.0 and 1.4.0. Save your work and pause editors and sync tools. Extract the latest ZIP outside your workspace. Review the release, open PowerShell beside the new kit.py and replace the example path with the folder containing your existing ws.py.
+Version 1.5.1 supports official releases 1.0.0 through 1.0.3, 1.1.0, 1.2.0, 1.3.0, 1.4.0 and 1.5.0. Save your work and pause editors and sync tools. Extract the latest ZIP outside your workspace. Review the release, open PowerShell beside the new kit.py and replace the example path with the folder containing your existing ws.py.
 
 ```powershell
 python kit.py update "../MyWorkspace"

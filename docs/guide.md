@@ -33,6 +33,8 @@
 
 1.0.3에서는 “웹 현황판은 어떻게 만드나요”처럼 물음표를 생략한 질문도 L0로 판정합니다. “웹 앱 사용법 설명서 제작”은 문서 L2, “웹 앱 설명서 제작 도구 개발”은 개발 L3입니다. 미리보기는 키워드를 사용하므로 실제 저장 목적과 다르면 `--area`와 `--level`로 직접 지정하세요.
 
+1.5.1부터 “음악 추천 앱 개발”은 개발 L3, “음악 추천 앱 썸네일 제작”은 영상·이미지 L2, “음악 추천 앱 설명서 작성”은 문서 L2로 분류합니다. `plan`과 `new --topic`은 같은 규칙을 사용합니다.
+
 ## 6. 새 프로젝트와 기존 프로젝트 구분하기
 
 먼저 `python ws.py list`로 확인합니다. 새 작업은 예를 들어 `python ws.py new "Summer Notes" --area music --level 2`로 만듭니다. 이름은 한글·영문·숫자 등 문자와 숫자로 시작하며 공백, 밑줄, 하이픈을 포함할 수 있습니다.
@@ -128,6 +130,8 @@ python ws.py backup "../MyBackups"
 
 출력된 ZIP 경로를 다음 명령의 예시 경로 대신 사용하세요. 복원 위치는 새 폴더여야 합니다.
 
+1.5.1부터 `02_Development/Temp/src/main.py`처럼 분야 바로 아래의 프로젝트 이름이 `Temp`, `99_Temp`, `node_modules`여도 작업물을 백업합니다. 프로젝트 내부의 임시 파일과 의존성은 여전히 제외합니다. 이전 버전에서 해당 이름을 썼다면 원본에서 새 백업을 만들고 새 폴더에 복원해 파일을 비교하세요.
+
 ```sh
 python ws.py verify "../MyBackups/example.zip"
 python ws.py restore "../MyBackups/example.zip" "../RestoredCopy"
@@ -155,7 +159,7 @@ python ws.py restore "../MyBackups/example.zip" "../RestoredCopy"
 
 ### 최신 ZIP에서 직접 실행하기
 
-1.5.0은 공식 1.0.0, 1.0.1, 1.0.2, 1.0.3, 1.1.0, 1.2.0, 1.3.0, 1.4.0에서 바로 갱신할 수 있습니다. 작업을 저장하고 편집기와 동기화를 잠시 멈추세요. 최신 ZIP을 기존 작업 공간 **밖에** 풀고 소스를 검토합니다. 새 `kit.py`가 있는 폴더에서 PowerShell을 열고 `../MyWorkspace`를 기존 `ws.py`가 있는 폴더로 바꿔 실행합니다.
+1.5.1은 공식 1.0.0, 1.0.1, 1.0.2, 1.0.3, 1.1.0, 1.2.0, 1.3.0, 1.4.0, 1.5.0에서 바로 갱신할 수 있습니다. 작업을 저장하고 편집기와 동기화를 잠시 멈추세요. 최신 ZIP을 기존 작업 공간 **밖에** 풀고 소스를 검토합니다. 새 `kit.py`가 있는 폴더에서 PowerShell을 열고 `../MyWorkspace`를 기존 `ws.py`가 있는 폴더로 바꿔 실행합니다.
 
 ```powershell
 python kit.py update "../MyWorkspace"

@@ -16,7 +16,7 @@ from pathlib import Path
 from urllib.parse import quote, urlencode
 
 BASE = Path(__file__).resolve().parent
-VERSION = "1.5.0"
+VERSION = "1.5.1"
 AREAS = {
     "music": "01_Music", "dev": "02_Development", "creative": "03_Creative",
     "games": "04_Games", "research": "05_Research", "docs": "06_Documents",
@@ -25,11 +25,16 @@ AREAS = {
 RULES = [
     ("lab", "lab", "실험|테스트용|prototype|experiment|reproduce"),
     ("games", "games", "게임|godot|unity|game"),
-    ("creative", "media", "썸네일|포스터|이미지|영상|디자인|video|image|design|thumbnail"),
-    ("music", "music", "음악|작곡|가사|신곡|music|song|lyric"),
     # A manual for an app is a document. A tool that produces manuals is software.
     ("docs", "docs", r"(?:설명서|질문지)(?:를)?\s*(?:(?:작성|제작)(?:해)?|만들기|만들어)?"
                      r"(?:\s*(?:줘|주세요))?[.!。]?$"),
+    # Prefer an explicit software deliverable over its subject, not over an app's artwork.
+    ("dev", "dev", r"(?:앱|애플리케이션|웹(?:사이트|서비스)?|홈페이지|프로그램|소프트웨어|도구)"
+                   r"(?:을|를)?\s*(?:(?:개발|구현|구축|제작)(?:해|하기)?|만들기|만들어)?"
+                   r"(?:\s*(?:줘|주세요))?[.!。]?\s*$|"
+                   r"\b(?:apps?|applications?|websites?|software|programs?)(?:\s+development)?[.!]?\s*$"),
+    ("creative", "media", "썸네일|포스터|이미지|영상|디자인|video|image|design|thumbnail"),
+    ("music", "music", "음악|작곡|가사|신곡|music|song|lyric"),
     ("dev", "dev", "앱|웹|홈페이지|개발|코드|자동화|python|website|web app|software|program"),
     ("research", "docs", "조사|분석|논문|research|analy[sz]"),
     ("docs", "docs", "문서|일정|보고서|정리|document|report|itinerary|spreadsheet"),
@@ -276,9 +281,13 @@ ROLES = {
     "reviewer": "Compare outputs to acceptance criteria and flag regressions.",
 }
 MEMORY = ("README.md", "STATUS.md", "CHANGELOG.md")
-IGNORE = {".git", ".venv", "node_modules", "__pycache__", "temp", "99_temp", ".cache",
-          ".ssh", ".aws", ".gnupg", ".netrc", ".npmrc", ".pypirc", ".git-credentials",
-          "auth.json", "credentials.json", "secrets.json", "id_rsa", "id_ed25519"}
+TEMP_DIRS = {"temp", "99_temp"}
+PROJECT_EXCEPTIONS = TEMP_DIRS | {"node_modules"}
+IGNORE = PROJECT_EXCEPTIONS | {
+    ".git", ".venv", "__pycache__", ".cache", ".ssh", ".aws", ".gnupg", ".netrc",
+    ".npmrc", ".pypirc", ".git-credentials", "auth.json", "credentials.json",
+    "secrets.json", "id_rsa", "id_ed25519",
+}
 MAX_FILES, MAX_BYTES = 20000, 2 * 1024**3
 
 
@@ -529,6 +538,8 @@ def project(args):
         return
     name = clean(args.name)
     require(level, "A question does not create a project")
+    require(name.casefold() not in IGNORE - PROJECT_EXCEPTIONS,
+            "Project name excluded from backups. Choose a different name.")
     require(not matches(name), "Name already exists. Use handoff or choose a different name")
     root = fresh(checked(BASE / AREAS[owner], True) / name)
     if level >= 2:
@@ -626,14 +637,17 @@ def handoff(name, brief=False, context=False, artifact=None):
         print("\n---", file, "---\n", body)
 
 
-def walk(root, skipped):
+def walk(root, skipped, areas=()):
+    in_area = root in areas
     for child in sorted(root.iterdir()):
         name = child.name.casefold()
-        if name in {"temp", "99_temp"} and child.is_dir():
+        # Even L1 projects have a directory directly under an area, but no notes.
+        project_folder = in_area and name in PROJECT_EXCEPTIONS and child.is_dir()
+        if not project_folder and name in TEMP_DIRS and child.is_dir():
             skipped.append(1)
             yield checked(child, True), True
             continue
-        if (name in IGNORE or name.startswith((".env", ".sync-", ".dashboard."))
+        if ((name in IGNORE and not project_folder) or name.startswith((".env", ".sync-", ".dashboard."))
                 or name.endswith((".key", ".pem", ".pfx", ".p12", ".log", ".zip"))):
             skipped.append(1)
             continue
@@ -642,7 +656,7 @@ def walk(root, skipped):
         checked(child, directory)
         yield child, directory
         if directory:
-            yield from walk(child, skipped)
+            yield from walk(child, skipped, areas)
 
 
 def digest(stream, out=None):
@@ -703,7 +717,8 @@ def backup(folder, root=BASE):
         path = Path(stage) / name
         total = 0
         with zipfile.ZipFile(path, "x", compression=zipfile.ZIP_DEFLATED) as z:
-            for item, directory in walk(root, skipped):
+            areas = {root / folder for folder in AREAS.values()}
+            for item, directory in walk(root, skipped, areas):
                 key = item.relative_to(root).as_posix()
                 require(key.casefold() != "manifest.json" and len(manifest) < MAX_FILES,
                         "Reserved file name or file count exceeded")
@@ -730,6 +745,7 @@ def backup(folder, root=BASE):
 
 # SHA-256 of unmodified public releases, grouped for readability. Never import the target.
 PRIOR_RUNNERS = {
+    "1.5.0": "42c5964d:5f060521:f2279dbf:3fbb427f:7678a054:65d498a9:b1a2e790:98bebcac",
     "1.4.0": "88067232:69e4d7cb:683815e9:5aab74cc:c0f52084:857b5968:41d9c0a4:a5ec5f60",
     "1.0.0": "92ccb3b9:b1aa48bd:a9e8afa1:6dd9d497:7a9cf269:aa1b41f6:4b37955a:a42b66f4",
     "1.0.1": "465ee1dc:cfb2f027:36a3a18a:75ddc0fc:8c882bf7:13e5b58e:2a24a196:d430b9a0",
@@ -742,6 +758,8 @@ PRIOR_RUNNERS = {
 # Files that used to differ across versions. User-owned files are never on this list.
 PRIOR_TEMPLATES = {
     "AGENTS.md": {
+        "0dda6a3d:1f05de8b:6beef38b:84bf1482:f5e74edb:9a0fb211:462b8d0a:d0b85114": "1.5.0",
+        "dd6419b5:642ac0b7:c0ee83a5:d2611664:13db223e:77bd5b32:93d9652b:3bb108de": "1.5.0-s",
         "95195545:f5398166:a9522b73:cb849b2a:5fe0a183:71176ddc:61e16a33:4a2030e6": "1.4.0",
         "ddf7c61a:b48705b7:5f0df774:55bb92ba:265b227e:c0215c72:0af8b734:ba1cb1af": "1.4.0-s",
         "3d9b8743:6f58284d:2451e945:e89576f8:ae8b8bc3:4304746f:fdc21d83:5f4534dc": "1.2.0",
@@ -756,25 +774,37 @@ PRIOR_TEMPLATES = {
     },
     ".agents/skills/wk-fix/SKILL.md": {
         "c0f139aa:79e79db5:ae414e80:af610e5f:d0f6f108:4d53a0fe:a03038ae:a99225df": "1.2.0",
-        "2298a420:7765c285:03929fd5:0e7e8d80:88c9381f:94f40b80:25987748:33075330": "1.3.0 1.4.0",
+        "2298a420:7765c285:03929fd5:0e7e8d80:88c9381f:94f40b80:25987748:33075330": "1.3.0 1.4.0 1.5.0",
         "875fd19d:2c9d6bcb:83a59e55:a88e1de0:b55d42aa:a76ac714:66c52ea4:64213d81": "1.1.0",
     },
     ".agents/skills/wk-handoff/SKILL.md": {
         "003d6c75:d088de03:31f25c05:314cfe75:3dd4b007:20a6bb56:59fcf3f2:d95d9776": "1.2.0",
         "e89cee64:ac258ead:1814861c:7969cb7b:a93e11a5:1e819e8e:c03d5f0d:c090b0ce": "1.0.0 1.0.1 1.0.2 1.0.3 1.1.0",
-        "443a7f40:4b3a4e5a:903704fd:5ef02256:16ec556a:2c2c2c79:4fdf7295:f794a573": "1.3.0 1.4.0",
+        "443a7f40:4b3a4e5a:903704fd:5ef02256:16ec556a:2c2c2c79:4fdf7295:f794a573": "1.3.0 1.4.0 1.5.0",
     },
     ".agents/skills/wk-release/SKILL.md": {
-        "2a6e9788:de889987:47c56e67:0ff98477:e6574484:ea0b6bcf:9f5b6a7e:114a2808": "1.2.0 1.3.0 1.4.0",
+        "2a6e9788:de889987:47c56e67:0ff98477:e6574484:ea0b6bcf:9f5b6a7e:114a2808": "1.2.0 1.3.0 1.4.0 1.5.0",
         "727bb220:a6d6352b:1cb3f852:8e550cc3:d4cf627b:0315c62c:8802acb8:d20f00ca": "1.0.0 1.0.1 1.0.2 1.0.3 1.1.0",
     },
     ".agents/skills/wk-review/SKILL.md": {
-        "e317e717:1702eb9d:0352d275:529f0bc5:f22090e0:105ccb0e:a0445549:0e3e5d5d": "1.2.0 1.3.0 1.4.0",
+        "e317e717:1702eb9d:0352d275:529f0bc5:f22090e0:105ccb0e:a0445549:0e3e5d5d": "1.2.0 1.3.0 1.4.0 1.5.0",
         "aa2e60b2:9b8e47e1:55f542d9:f74bf827:abde1f16:fe43e827:160da2f5:0e08e2cd": "1.0.0 1.0.1 1.0.2 1.0.3 1.1.0",
     },
     ".agents/skills/wk-route/SKILL.md": {
-        "d55e2d7a:5d092307:bd8f4fd0:ed217318:a40b7bb7:3a07eb0d:5da8d982:09fb2170": "1.2.0 1.3.0 1.4.0",
+        "d55e2d7a:5d092307:bd8f4fd0:ed217318:a40b7bb7:3a07eb0d:5da8d982:09fb2170": "1.2.0 1.3.0 1.4.0 1.5.0",
         "0062df0a:c2ac2dc2:5899401c:e69fd175:7806a2eb:a3ac2568:fd6822ae:5dda8820": "1.0.0 1.0.1 1.0.2 1.0.3 1.1.0",
+    },
+    ".agents/skills/wk-fix/agents/openai.yaml": {
+        "0b2aabde:5b5296a3:fbcfe068:0b148cf0:fcd0391f:87472647:776ecd7f:86f8633a": "1.5.0",
+    },
+    ".agents/skills/wk-update/SKILL.md": {
+        "289ba8aa:4a120489:8fccb781:7290b5b9:d35222e3:726eae5f:76cb3d80:310912e9": "1.5.0",
+    },
+    ".agents/skills/wk-update/agents/openai.yaml": {
+        "9bb22e92:2880f591:7864a255:c709bab3:d7f20b4c:be6c219e:d239ab10:a6b8e168": "1.5.0",
+    },
+    ".agents/skills/wk-update/scripts/update.py": {
+        "23a6171d:132ee6fd:8fe543a1:fc995575:01d46d80:44d7a4b0:2164899f:0c3932bd": "1.5.0",
     },
 }
 
@@ -822,7 +852,7 @@ def plan_update(root, version):
     sidebar = version + "-s" in modes
     new_fix = (version.startswith("1.0.") and os.path.lexists(root / ".agents/skills")
                and not os.path.lexists(root / FIX_FOLDER))
-    new_update = (version in PRIOR_RUNNERS and os.path.lexists(root / ".agents/skills")
+    new_update = (tuple(map(int, version.split("."))) < (1, 5, 0) and os.path.lexists(root / ".agents/skills")
                   and not os.path.lexists(root / UPDATE_FOLDER))
     changes, payload = {}, {}
     with tempfile.TemporaryDirectory() as temp:
