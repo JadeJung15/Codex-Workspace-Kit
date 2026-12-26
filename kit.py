@@ -16,7 +16,7 @@ from pathlib import Path
 from urllib.parse import quote, urlencode
 
 BASE = Path(__file__).resolve().parent
-VERSION = "1.5.3"
+VERSION = "1.5.4"
 AREAS = {
     "music": "01_Music", "dev": "02_Development", "creative": "03_Creative",
     "games": "04_Games", "research": "05_Research", "docs": "06_Documents",
@@ -840,6 +840,7 @@ def backup(folder, root=BASE):
 PRIOR_RUNNERS = {
     "1.5.1": "6a84f372:8cf6a6ac:56d772fc:ca3f391d:3300df63:19b1abe7:532be293:2e7b0cee",
     "1.5.2": "c50b6fd9:b29a8c2d:f45cccf6:fc352fcf:fdda4481:e99d1ea3:4df898eb:86198c78",
+    "1.5.3": "caf3361e:edfb7453:e49d12f3:b8c22c38:2cee9a96:4dc47e72:73e946ca:0fcbc3d6",
     "1.5.0": "42c5964d:5f060521:f2279dbf:3fbb427f:7678a054:65d498a9:b1a2e790:98bebcac",
     "1.4.0": "88067232:69e4d7cb:683815e9:5aab74cc:c0f52084:857b5968:41d9c0a4:a5ec5f60",
     "1.0.0": "92ccb3b9:b1aa48bd:a9e8afa1:6dd9d497:7a9cf269:aa1b41f6:4b37955a:a42b66f4",
@@ -853,9 +854,9 @@ PRIOR_RUNNERS = {
 # Files that used to differ across versions. User-owned files are never on this list.
 PRIOR_TEMPLATES = {
     "AGENTS.md": {
-        "0dda6a3d:1f05de8b:6beef38b:84bf1482:f5e74edb:9a0fb211:462b8d0a:d0b85114": "1.5.0 1.5.1 1.5.2",
+        "0dda6a3d:1f05de8b:6beef38b:84bf1482:f5e74edb:9a0fb211:462b8d0a:d0b85114": "1.5.0 1.5.1 1.5.2 1.5.3",
         "dd6419b5:642ac0b7:c0ee83a5:d2611664:13db223e:77bd5b32:93d9652b:3bb108de": "1.5.0-s 1.5.1-s",
-        "ed7f4ab1:2a6b6308:bc45de41:f53c3245:588d875b:48dc34d0:76cfe6ee:07c9b41a": "1.5.2-s",
+        "ed7f4ab1:2a6b6308:bc45de41:f53c3245:588d875b:48dc34d0:76cfe6ee:07c9b41a": "1.5.2-s 1.5.3-s",
         "95195545:f5398166:a9522b73:cb849b2a:5fe0a183:71176ddc:61e16a33:4a2030e6": "1.4.0",
         "ddf7c61a:b48705b7:5f0df774:55bb92ba:265b227e:c0215c72:0af8b734:ba1cb1af": "1.4.0-s",
         "3d9b8743:6f58284d:2451e945:e89576f8:ae8b8bc3:4304746f:fdc21d83:5f4534dc": "1.2.0",
@@ -870,37 +871,39 @@ PRIOR_TEMPLATES = {
     },
     ".agents/skills/wk-fix/SKILL.md": {
         "c0f139aa:79e79db5:ae414e80:af610e5f:d0f6f108:4d53a0fe:a03038ae:a99225df": "1.2.0",
-        "2298a420:7765c285:03929fd5:0e7e8d80:88c9381f:94f40b80:25987748:33075330": "1.3.0 1.4.0 1.5.0 1.5.1 1.5.2",
+        "2298a420:7765c285:03929fd5:0e7e8d80:88c9381f:94f40b80:25987748:33075330": "1.3.0 1.4.0 1.5.0 1.5.1 1.5.2 1.5.3",
         "875fd19d:2c9d6bcb:83a59e55:a88e1de0:b55d42aa:a76ac714:66c52ea4:64213d81": "1.1.0",
     },
     ".agents/skills/wk-handoff/SKILL.md": {
         "003d6c75:d088de03:31f25c05:314cfe75:3dd4b007:20a6bb56:59fcf3f2:d95d9776": "1.2.0",
         "e89cee64:ac258ead:1814861c:7969cb7b:a93e11a5:1e819e8e:c03d5f0d:c090b0ce": "1.0.0 1.0.1 1.0.2 1.0.3 1.1.0",
-        "443a7f40:4b3a4e5a:903704fd:5ef02256:16ec556a:2c2c2c79:4fdf7295:f794a573": "1.3.0 1.4.0 1.5.0 1.5.1 1.5.2",
+        "443a7f40:4b3a4e5a:903704fd:5ef02256:16ec556a:2c2c2c79:4fdf7295:f794a573": "1.3.0 1.4.0 1.5.0 1.5.1 1.5.2 1.5.3",
     },
     ".agents/skills/wk-release/SKILL.md": {
-        "2a6e9788:de889987:47c56e67:0ff98477:e6574484:ea0b6bcf:9f5b6a7e:114a2808": "1.2.0 1.3.0 1.4.0 1.5.0 1.5.1 1.5.2",
+        "2a6e9788:de889987:47c56e67:0ff98477:e6574484:ea0b6bcf:9f5b6a7e:114a2808": "1.2.0 1.3.0 1.4.0 1.5.0 1.5.1 1.5.2 1.5.3",
         "727bb220:a6d6352b:1cb3f852:8e550cc3:d4cf627b:0315c62c:8802acb8:d20f00ca": "1.0.0 1.0.1 1.0.2 1.0.3 1.1.0",
     },
     ".agents/skills/wk-review/SKILL.md": {
-        "e317e717:1702eb9d:0352d275:529f0bc5:f22090e0:105ccb0e:a0445549:0e3e5d5d": "1.2.0 1.3.0 1.4.0 1.5.0 1.5.1 1.5.2",
+        "e317e717:1702eb9d:0352d275:529f0bc5:f22090e0:105ccb0e:a0445549:0e3e5d5d": "1.2.0 1.3.0 1.4.0 1.5.0 1.5.1 1.5.2 1.5.3",
         "aa2e60b2:9b8e47e1:55f542d9:f74bf827:abde1f16:fe43e827:160da2f5:0e08e2cd": "1.0.0 1.0.1 1.0.2 1.0.3 1.1.0",
     },
     ".agents/skills/wk-route/SKILL.md": {
-        "d55e2d7a:5d092307:bd8f4fd0:ed217318:a40b7bb7:3a07eb0d:5da8d982:09fb2170": "1.2.0 1.3.0 1.4.0 1.5.0 1.5.1 1.5.2",
+        "d55e2d7a:5d092307:bd8f4fd0:ed217318:a40b7bb7:3a07eb0d:5da8d982:09fb2170": "1.2.0 1.3.0 1.4.0 1.5.0 1.5.1 1.5.2 1.5.3",
         "0062df0a:c2ac2dc2:5899401c:e69fd175:7806a2eb:a3ac2568:fd6822ae:5dda8820": "1.0.0 1.0.1 1.0.2 1.0.3 1.1.0",
     },
     ".agents/skills/wk-fix/agents/openai.yaml": {
-        "0b2aabde:5b5296a3:fbcfe068:0b148cf0:fcd0391f:87472647:776ecd7f:86f8633a": "1.5.0 1.5.1 1.5.2",
+        "0b2aabde:5b5296a3:fbcfe068:0b148cf0:fcd0391f:87472647:776ecd7f:86f8633a": "1.5.0 1.5.1 1.5.2 1.5.3",
     },
     # Older installations could opt into the same official files with link-skill.
     ".agents/skills/wk-update/SKILL.md": {
+        "146bdcad:4d2124f4:aa42c058:b2b1f837:c6ca5ec9:e7f56ba3:29055c47:a33317e5": "1.5.3",
         "289ba8aa:4a120489:8fccb781:7290b5b9:d35222e3:726eae5f:76cb3d80:310912e9": "1.0.0 1.0.1 1.0.2 1.0.3 1.1.0 1.2.0 1.3.0 1.4.0 1.5.0 1.5.1 1.5.2",
     },
     ".agents/skills/wk-update/agents/openai.yaml": {
-        "9bb22e92:2880f591:7864a255:c709bab3:d7f20b4c:be6c219e:d239ab10:a6b8e168": "1.0.0 1.0.1 1.0.2 1.0.3 1.1.0 1.2.0 1.3.0 1.4.0 1.5.0 1.5.1 1.5.2",
+        "9bb22e92:2880f591:7864a255:c709bab3:d7f20b4c:be6c219e:d239ab10:a6b8e168": "1.0.0 1.0.1 1.0.2 1.0.3 1.1.0 1.2.0 1.3.0 1.4.0 1.5.0 1.5.1 1.5.2 1.5.3",
     },
     ".agents/skills/wk-update/scripts/update.py": {
+        "6cc9695f:aaf863c5:ba3e57ac:d1612d7f:e3a6de5f:d7d8ec5a:d01f6149:544a1fa9": "1.5.3",
         "23a6171d:132ee6fd:8fe543a1:fc995575:01d46d80:44d7a4b0:2164899f:0c3932bd": "1.0.0 1.0.1 1.0.2 1.0.3 1.1.0 1.2.0 1.3.0 1.4.0 1.5.0 1.5.1 1.5.2",
     },
 }
