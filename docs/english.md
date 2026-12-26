@@ -54,9 +54,11 @@ For versions through 1.4.0, send this once before starting a new chat. No manual
 
 This trusts the public repository publisher to run code on your machine. The updater uses anonymous HTTPS requests to the GitHub API, checks Git blob IDs against one commit and sends no project files. It requires network access and permission to write beside the workspace. Codex may prompt for approval. Keep the backup and review the result if recovery cannot finish.
 
+Starting in 1.5.3, a matching program in the commit's changed files can finish a check in one request. Otherwise the updater checks the pinned tree and downloads only files it cannot match locally. The command reports its request count. Anonymous requests share a limit by public IP. If GitHub limits requests, wait until the time shown in Korea Standard Time (UTC+9) before asking again. The fallback wait is at least one minute. Repeated limits may require a longer wait. Older update skills may only show HTTP 403 until upgraded.
+
 ### Offline option using an extracted release
 
-Version 1.5.2 supports official releases 1.0.0 through 1.0.3, 1.1.0, 1.2.0, 1.3.0, 1.4.0, 1.5.0 and 1.5.1. Save your work and pause editors and sync tools. Extract the latest ZIP outside your workspace. Review the release, open PowerShell beside the new kit.py and replace the example path with the folder containing your existing ws.py.
+Version 1.5.3 supports official releases 1.0.0 through 1.0.3, 1.1.0, 1.2.0, 1.3.0, 1.4.0, 1.5.0, 1.5.1 and 1.5.2. Save your work and pause editors and sync tools. Extract the latest ZIP outside your workspace. Review the release, open PowerShell beside the new kit.py and replace the example path with the folder containing your existing ws.py.
 
 ```powershell
 python kit.py update "../MyWorkspace"
