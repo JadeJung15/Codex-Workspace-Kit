@@ -47,3 +47,5 @@ with tempfile.TemporaryDirectory(prefix="kit-discovery-") as t:
                 description=re.search(r'^description = "([^"]+)"',data,re.M)[1]
                 assert role+": {" in raw and description in raw
             print("All five role descriptions match the shipped profiles.")
+
+raise AssertionError("Intentional failure to verify automatic registration of the new CI check")
