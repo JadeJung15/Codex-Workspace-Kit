@@ -98,6 +98,15 @@ class Kit(unittest.TestCase):
         self.assertIn("L0",self.call("plan","설명해 줘"))
         self.assertEqual(sorted(before),sorted(self.ws.rglob("*")))
 
+    def test_kit_updates_use_system_section_without_capturing_other_topics(self):
+        for request in ("업데이트해줘", "업데이트해 줘", "키트 업데이트해 주세요",
+                        "키트 최신 버전만 확인해줘", "Update the kit"):
+            with self.subTest(request=request):
+                self.assertIn("🖥️ 시스템 관리 | other |", self.call("plan", request))
+        self.assertIn("💻 개발 | dev |", self.call("plan", "웹 앱 업데이트해줘"))
+        self.assertIn("🎵 음악 제작 | music |", self.call("plan", "신곡 가사 업데이트해줘"))
+        self.assertIn("📄 문서·분석 | docs |", self.call("plan", "업데이트해줘", "--area", "docs"))
+
     def test_korean_question_routes(self):
         for topic in ("웹 현황판은 어떻게 만드나요", "웹 현황판은 어떻게 만드나요?",
                       "웹 앱의 장점은？", "웹 앱은 무엇인가요", "웹 앱도 가능할까요"):

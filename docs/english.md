@@ -18,6 +18,8 @@ python ws.py dashboard --backups "../Backups"
 
 Open the printed HTML path locally. Open the installed directory in Codex to use its instructions, six skills and five optional role profiles. The kit does not require Codex for its local commands. Use `--sidebar` with init only if you want instructions for title and section assignment. Matching sections and supported app tools are required. Default behavior suggests titles only.
 
+With sidebar mode enabled, version 1.5.2 assigns kit updates to 🖥️ 시스템 관리. The desktop instructions check the current chat, resolve a unique section and verify both the new title and placement. Emoji presentation marks and repeated spaces are ignored when matching. Missing or ambiguous sections leave the chat unchanged. Existing custom placements and pins are preserved.
+
 ## Fix a bug in Codex
 
 Send `$wk-fix` in a chat for the installed workspace. Add the project name or symptom if needed. For example, try `$wk-fix Portfolio save button`. Use `$wk-fix check only` for a read-only diagnosis.
@@ -54,7 +56,7 @@ This trusts the public repository publisher to run code on your machine. The upd
 
 ### Offline option using an extracted release
 
-Version 1.5.1 supports official releases 1.0.0 through 1.0.3, 1.1.0, 1.2.0, 1.3.0, 1.4.0 and 1.5.0. Save your work and pause editors and sync tools. Extract the latest ZIP outside your workspace. Review the release, open PowerShell beside the new kit.py and replace the example path with the folder containing your existing ws.py.
+Version 1.5.2 supports official releases 1.0.0 through 1.0.3, 1.1.0, 1.2.0, 1.3.0, 1.4.0, 1.5.0 and 1.5.1. Save your work and pause editors and sync tools. Extract the latest ZIP outside your workspace. Review the release, open PowerShell beside the new kit.py and replace the example path with the folder containing your existing ws.py.
 
 ```powershell
 python kit.py update "../MyWorkspace"
