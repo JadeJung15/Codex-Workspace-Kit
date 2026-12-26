@@ -67,7 +67,6 @@ async function main(){
     await check(program,"verifyMissing","verify","read8,title,move,read8");
     await check(program,"readError","read","read8");
     // Temporary branch protection probe. This change will not be merged.
-    assert.fail("Intentional single-check failure for branch protection verification");
     console.log("Default mode and 14 desktop scenarios passed.");
 }
 main().finally(()=>{
